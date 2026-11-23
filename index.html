@@ -283,8 +283,11 @@
       <div class="f"><label for="invDate">วันที่ INV</label><input id="invDate" type="date"></div>
       <div class="f full"><label for="invCustomer">ลูกค้า</label><input id="invCustomer" list="invoiceCustomerList" autocomplete="off"></div>
     </div>
+    <p class="banner" id="invExistingNote" hidden></p>
     <p class="banner" id="invCustomerWarning" hidden>ลูกค้าใน INV ต่างจากใบส่งของที่เลือก กรุณาตรวจสอบก่อนบันทึก</p>
-    <h3 class="invoice-pick-title">เลือกรายการจากใบส่งของ</h3><div id="invoicePicker"></div>
+    <h3 class="invoice-pick-title">เลือกรายการจากใบส่งของ</h3>
+    <label class="return-check" id="invAllCustomersRow"><input id="invAllCustomers" type="checkbox"> แสดงใบส่งของของลูกค้าทุกราย</label>
+    <div id="invoicePicker"></div>
   </div>
   <div class="dlg-foot"><span class="msg" id="invMsg"></span><button class="btn primary" id="invSave" type="button">บันทึก INV</button></div>
 </div></dialog>
@@ -387,8 +390,8 @@
 <datalist id="typeList"></datalist><datalist id="itemDeptList"></datalist>
 <datalist id="invoiceCustomerList"></datalist>
 
-<script src="i18n-zh-TW.js?v=price-list-1"></script>
-<script src="i18n.js?v=price-list-1"></script>
+<script src="i18n-zh-TW.js?v=multi-note-inv-1"></script>
+<script src="i18n.js?v=multi-note-inv-1"></script>
 <script src="pwa.js?v=1"></script>
 <script src="delivery-note.js?v=void-line-1"></script>
 <script src="delivery-pdf.js?v=1"></script>
@@ -397,6 +400,6 @@
 <script src="manual.js?v=1"></script>
 <script src="dispatch-view.js?v=void-line-1"></script>
 <script src="price-list.js?v=1"></script>
-<script src="app.js?v=price-list-1"></script>
+<script src="app.js?v=multi-note-inv-1"></script>
 </body>
 </html>

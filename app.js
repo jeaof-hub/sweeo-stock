@@ -967,8 +967,9 @@
     $("noInvoiceList").innerHTML = noInvoice.length ? `<div class="requests">${noInvoice.map(l=>`<article class="request-card"><div class="request-head"><div><b>${esc(itemName(items.get(l.item_id)))}</b><small>${esc(invoiceRequest(l)?.delivery_note_no || "–")} · ${fmt(l.approved_qty || l.requested_qty)} ชิ้น</small><small>${esc(l.no_invoice_reason)}</small></div><button class="btn sm" data-clear-no-invoice="${esc(l.id)}">เปลี่ยนเป็นรอ INV</button></div></article>`).join("")}</div>` : '<div class="state"><h2>ไม่มีรายการ</h2></div>';
   }
   function renderInvoicePicker() {
-    const customer = $("invCustomer").value.trim().toLowerCase(), requestOnly = $("dInvoice").dataset.requestId;
-    const available = unresolvedInvoiceLines().filter(l => { const r=invoiceRequest(l); return requestOnly ? r.id===requestOnly : (!customer || String(r.customer||"").toLowerCase()===customer); });
+    const customer = $("invCustomer").value.trim().toLowerCase(), requestOnly = $("dInvoice").dataset.requestId, allCustomers = $("invAllCustomers").checked;
+    $("invAllCustomersRow").hidden = !!requestOnly;
+    const available = unresolvedInvoiceLines().filter(l => { const r=invoiceRequest(l); return requestOnly ? r.id===requestOnly : (allCustomers || !customer || String(r.customer||"").toLowerCase()===customer); });
     const groups = new Map(); available.forEach(l=>{const r=invoiceRequest(l);if(!groups.has(r.id))groups.set(r.id,{request:r,lines:[]});groups.get(r.id).lines.push(l);});
     $("invoicePicker").innerHTML = groups.size ? [...groups.values()].map(g=>`<fieldset class="invoice-group"><legend>${esc(g.request.delivery_note_no)} · ${esc(g.request.customer || "ไม่ระบุลูกค้า")}</legend>${g.lines.map(l=>`<label><input type="checkbox" value="${esc(l.id)}" data-customer="${esc(g.request.customer||"")}"> <span>${esc(itemName(items.get(l.item_id)))} · ${fmt(l.approved_qty || l.requested_qty)} ชิ้น</span></label>`).join("")}</fieldset>`).join("") : '<p class="note">ไม่มีรายการที่ยังไม่ผูก INV ของลูกค้านี้</p>';
     updateInvoiceCustomerWarning();
@@ -977,16 +978,44 @@
     const customer=$("invCustomer").value.trim().toLowerCase();
     $("invCustomerWarning").hidden=![...$("invoicePicker").querySelectorAll('input:checked')].some(x=>String(x.dataset.customer).trim().toLowerCase()!==customer);
   }
+  // One ERP invoice may cover several delivery notes: typing an INV number that already exists
+  // switches the form to "add these lines to that invoice" instead of creating a duplicate.
+  function existingInvoiceForNumber() {
+    if ($("dInvoice").dataset.invoiceId) return null;
+    const no = $("invNo").value.trim().toUpperCase();
+    return no ? invoices.find(inv => String(inv.inv_no || "").trim().toUpperCase() === no) || null : null;
+  }
+  function invoiceNotes(invoiceId) {
+    return [...new Set(dispatchLines.filter(l => !l.voided_at && l.invoice_id === invoiceId).map(l => invoiceRequest(l)?.delivery_note_no).filter(Boolean))];
+  }
+  function updateExistingInvoiceNote() {
+    const inv = existingInvoiceForNumber(), note = $("invExistingNote"), d = $("dInvoice").dataset;
+    if (inv && !d.typedDate) { d.typedDate = $("invDate").value; d.typedCustomer = $("invCustomer").value; }
+    if (inv?.status === "active") {
+      const notes = invoiceNotes(inv.id);
+      note.textContent = `${inv.inv_no} มีอยู่แล้ว${notes.length ? ` (ผูกกับ ${notes.join(", ")})` : ""} รายการที่เลือกจะถูกเพิ่มเข้า INV เดิม โดยใช้วันที่และลูกค้าของ INV เดิม`;
+      $("invDate").value = inv.inv_date?.slice(0,10) || $("invDate").value; $("invCustomer").value = inv.customer || "";
+    } else if (inv) {
+      note.textContent = `${inv.inv_no} ถูกยกเลิกไปแล้ว ใช้เลขนี้ซ้ำไม่ได้`;
+    } else if (d.typedDate !== undefined) {
+      $("invDate").value = d.typedDate; $("invCustomer").value = d.typedCustomer || ""; delete d.typedDate; delete d.typedCustomer;
+    }
+    note.hidden = !inv; $("invDate").disabled = !!inv; $("invCustomer").disabled = !!inv;
+    $("invSave").textContent = t(inv?.status === "active" ? "เพิ่มเข้า INV เดิม" : "บันทึก INV");
+    if (!$("dInvoice").dataset.requestId && !$("invoicePicker").querySelector("input:checked")) renderInvoicePicker(); else updateInvoiceCustomerWarning();
+  }
   function openInvoiceForm(invoiceId, requestId) {
     if (!canManageInvoices()) return;
     const inv=invoiceId?invoiceById(invoiceId):null, request=requestId?dispatchRequests.find(r=>r.id===requestId):null;
     $("dInvoice").dataset.invoiceId=invoiceId||""; $("dInvoice").dataset.requestId=requestId||"";
     $("invTitle").textContent=inv?`แก้ไข ${inv.inv_no}`:"บันทึก INV"; $("invNo").value=inv?.inv_no||""; $("invDate").value=inv?.inv_date?.slice(0,10)||today(); $("invCustomer").value=inv?.customer||request?.customer||""; $("invMsg").textContent="";
+    const d=$("dInvoice").dataset; delete d.typedDate; delete d.typedCustomer; $("invAllCustomers").checked=false; updateExistingInvoiceNote();
     fillDatalist($("invoiceCustomerList"),[...new Set(dispatchRequests.filter(r=>r.status==="approved"&&r.customer).map(r=>r.customer))].sort()); renderInvoicePicker(); openDlg($("dInvoice"));
   }
   $("newInvoiceBtn").onclick=()=>openInvoiceForm();
+  $("invNo").addEventListener("input",updateExistingInvoiceNote); $("invAllCustomers").addEventListener("change",renderInvoicePicker);
   $("invCustomer").addEventListener("input",()=>{if($("invoicePicker").querySelector('input:checked'))updateInvoiceCustomerWarning();else renderInvoicePicker();}); $("invoicePicker").addEventListener("change",updateInvoiceCustomerWarning);
-  $("invSave").onclick=async()=>{if(!canManageInvoices())return;const id=$("dInvoice").dataset.invoiceId,lines=[...$("invoicePicker").querySelectorAll('input:checked')].map(x=>x.value);$("invMsg").textContent="";$("invSave").disabled=true;try{let error;if(id){({error}=await sb.rpc("update_invoice",{p_invoice_id:id,p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value}));if(!error&&lines.length)({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:id,p_line_ids:lines}));}else{if(!lines.length)throw new Error("เลือกรายการอย่างน้อยหนึ่งรายการ");({error}=await sb.rpc("create_invoice",{p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value,p_line_ids:lines}));}if(error)throw error;$("dInvoice").close();toast("บันทึก INV แล้ว");await reload();setTab("invoices");}catch(error){$("invMsg").textContent=dbErr(error);}finally{$("invSave").disabled=false;}};
+  $("invSave").onclick=async()=>{if(!canManageInvoices())return;const id=$("dInvoice").dataset.invoiceId,lines=[...$("invoicePicker").querySelectorAll('input:checked')].map(x=>x.value);$("invMsg").textContent="";$("invSave").disabled=true;try{let error;if(id){({error}=await sb.rpc("update_invoice",{p_invoice_id:id,p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value}));if(!error&&lines.length)({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:id,p_line_ids:lines}));}else{if(!lines.length)throw new Error("เลือกรายการอย่างน้อยหนึ่งรายการ");const existing=existingInvoiceForNumber();if(existing&&existing.status!=="active")throw new Error(`${existing.inv_no} ถูกยกเลิกไปแล้ว ใช้เลขนี้ซ้ำไม่ได้`);if(existing){({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:existing.id,p_line_ids:lines}));if(!error){$("dInvoice").close();toast(`เพิ่มรายการเข้า ${existing.inv_no} แล้ว`);await reload();setTab("invoices");return;}}else{({error}=await sb.rpc("create_invoice",{p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value,p_line_ids:lines}));if(error?.code==="23505"){await reload();updateExistingInvoiceNote();throw new Error("เลข INV นี้เพิ่งถูกบันทึกจากอีกเครื่อง กด \"เพิ่มเข้า INV เดิม\" อีกครั้งเพื่อเพิ่มรายการเข้าไป");}}}if(error)throw error;$("dInvoice").close();toast("บันทึก INV แล้ว");await reload();setTab("invoices");}catch(error){$("invMsg").textContent=dbErr(error);}finally{$("invSave").disabled=false;}};
   $("viewInvoices").addEventListener("click",async e=>{const print=e.target.closest("[data-print-request]"),newBtn=e.target.closest("[data-new-invoice-request]"),edit=e.target.closest("[data-edit-invoice]"),detach=e.target.closest("[data-detach-invoice]"),cancel=e.target.closest("[data-cancel-invoice]"),noInv=e.target.closest("[data-no-invoice]"),clearNoInv=e.target.closest("[data-clear-no-invoice]");if(print)return openDeliveryNote(print.dataset.printRequest);if(newBtn)return openInvoiceForm(null,newBtn.dataset.newInvoiceRequest);if(edit)return openInvoiceForm(edit.dataset.editInvoice);try{if(detach){if(!confirm(t("ถอดรายการนี้ออกจาก INV?")))return;const{error}=await sb.rpc("detach_invoice_line",{p_line_id:detach.dataset.detachInvoice});if(error)throw error;}else if(cancel){if(!confirm(t("ยกเลิก INV และคืนทุกรายการเป็นรอ INV?")))return;const{error}=await sb.rpc("cancel_invoice",{p_invoice_id:cancel.dataset.cancelInvoice});if(error)throw error;}else if(noInv){const reason=prompt(t("เหตุผลที่ไม่ต้องเปิด INV"));if(reason===null)return;const{error}=await sb.rpc("mark_line_no_invoice",{p_line_id:noInv.dataset.noInvoice,p_reason:reason});if(error)throw error;}else if(clearNoInv){if(!confirm(t("เปลี่ยนรายการนี้กลับเป็นรอ INV?")))return;const{error}=await sb.rpc("clear_line_no_invoice",{p_line_id:clearNoInv.dataset.clearNoInvoice});if(error)throw error;}else return;await reload();renderInvoices();}catch(error){toast(dbErr(error));}});
 
   function renderAudit() {

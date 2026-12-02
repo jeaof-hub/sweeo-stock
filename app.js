@@ -98,6 +98,7 @@
     if (/row-level security|permission denied/i.test(m)) return "บัญชีนี้ไม่มีสิทธิ์บันทึกข้อมูล ติดต่อผู้ดูแลระบบ";
     if (/JWT|expired|session/i.test(m)) return "หมดเวลาการเข้าสู่ระบบ ออกจากระบบแล้วเข้าใหม่";
     if (/Failed to fetch|NetworkError/i.test(m)) return "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่";
+    if (/dispatch_lines_active_item|dispatch_request_lines_request_id_item_id_key/i.test(m)) return "มีสินค้าซ้ำในใบเดียวกันด้วยวัตถุประสงค์เดียวกัน ให้รวมจำนวนเป็นบรรทัดเดียว";
     return m ? "บันทึกไม่สำเร็จ: " + m : "บันทึกไม่สำเร็จ ลองอีกครั้ง";
   }
   function fatal(title, msg) {
@@ -916,7 +917,7 @@
     const itemId=line?.dataset.item,qty=Number(line?.querySelector(".qtyin").value);
     if(!itemId){msg.textContent="กรุณาเลือกสินค้าจากรายการค้นหา";return;}
     if(!Number.isInteger(qty)||qty<1){msg.textContent="จำนวนต้องเป็นจำนวนเต็มบวก";return;}
-    if(activeRequestLines(requestId).some(l=>l.item_id===itemId)){msg.textContent="สินค้านี้มีอยู่ในใบแล้ว หากต้องการเปลี่ยนจำนวนให้ใช้ \"แก้ไขจำนวน\"";return;}
+    const purpose=line.querySelector(".purpose").value;if(activeRequestLines(requestId).some(l=>l.item_id===itemId&&(l.purpose||"sale")===purpose)){msg.textContent="สินค้านี้ในวัตถุประสงค์เดียวกันมีอยู่ในใบแล้ว หากต้องการเปลี่ยนจำนวนให้ใช้ \"แก้ไขจำนวน\"";return;}
     $("addLineSave").disabled=true;
     try{
       const{error}=await sb.rpc("request_dispatch_line_addition",{p_request_id:requestId,p_item_id:itemId,p_qty:qty,p_purpose:line.querySelector(".purpose").value,p_return_required:line.querySelector(".return-required").checked,p_line_note:line.querySelector(".line-note").value.trim()});
@@ -1435,6 +1436,11 @@
         sale: $("eSale").value.trim(), note: $("eNote").value.trim(), source: "app", created_by: session.user.id });
     }
     if (!rows.length) { msg.textContent = "เพิ่มสินค้าอย่างน้อยหนึ่งรายการ"; return null; }
+    if (formKind === "out") {
+      // The same product may appear twice only with different purposes (e.g. sold + free gift).
+      const seen = new Set();
+      for (const r of rows) { const key = r.item_id + "|" + r.purpose; if (seen.has(key)) { msg.textContent = `${itemName(items.get(r.item_id))} ซ้ำในวัตถุประสงค์เดียวกัน ให้รวมจำนวนเป็นบรรทัดเดียว (ถ้าเป็นของแถมให้เปลี่ยนวัตถุประสงค์เป็น "สินค้าแถม")`; return null; } seen.add(key); }
+    }
     return { rows, date, deliveryDate: formKind === "out" ? deliveryDate : date, kind: formKind, requestId: $("dEntry").dataset.requestId || "" };
   }
   $("eSave").onclick = () => {

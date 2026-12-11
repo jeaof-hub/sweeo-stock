@@ -42,7 +42,7 @@ test("new movements, requests and invoices are normalised by trigger", () => {
   for (const t of ["movements", "dispatch_requests", "invoices"]) assert.match(migration, new RegExp(`on public\\.${t}\\s+for each row execute function public\\.normalize_customer_name\\(\\)`));
 });
 test("forms use the list and require confirmation for a new customer", () => {
-  assert.match(html, /<script src="customers\.js\?v=1"><\/script>\s*<script src="app\.js/);
+  assert.ok(html.indexOf('<script src="customers.js?v=1"></script>') > 0 && html.indexOf('<script src="customers.js?v=1"></script>') < html.indexOf('<script src="app.js'));
   assert.match(html, /id="eCustNew"/); assert.match(html, /id="invCustNew"/);
   assert.match(app, /formKind === "out" && !checkCustomerField\("eCust", "eCust", true\)/);
   assert.match(app, /!\$\("invCustomer"\)\.disabled&&!checkCustomerField\("invCustomer","invCust",true\)/);

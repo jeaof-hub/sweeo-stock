@@ -9,7 +9,7 @@
   if (lang === "zh-TW") document.title = "SWEEO 庫存管理";
 
   const english = {
-    "ราคา": "Prices", "ทั้งหมด": "All", "รายการราคา": "Price list", "ข้อมูลลับ · เห็นเฉพาะผู้ก่อตั้งและเจ้าของ": "Confidential · Founder and Owner only", "Triple P: Pricelist 20.08.2025 (ราคาปรับแล้ว) · Project: Price list 01.01.2023": "Triple P: Pricelist 20.08.2025 (adjusted price) · Project: Price list 01.01.2023", "ค้นหาชื่อสินค้าหรือวัตต์": "Search product name or watt", "ค้นหาราคา": "Search prices", "หมวดสินค้า": "Product category", "ไม่พบรายการ": "No items found", "ชื่อสินค้า": "Product name", "วัตต์": "Watt", "บรรจุ/ลัง": "Pack/carton", "ไม่รวม VAT": "Ex. VAT", "รวม VAT": "Incl. VAT", "โหลดราคาไม่สำเร็จ ลองใหม่": "Could not load prices. Retry",
+    "ราคา": "Prices", "มูลค่าสต็อก": "Stock value", "มูลค่าสต็อก (ราคาทุน)": "Stock value (at cost)", "ค้นหารุ่น รหัส หรือแผนก": "Search model, code or department", "ค้นหามูลค่าสต็อก": "Search stock value", "เรียงตาม": "Sort by", "มูลค่ามากไปน้อย": "Highest value first", "ของค้างก่อน": "Slow stock first", "อยู่ได้นานที่สุด": "Longest cover first", "ยังไม่มีข้อมูลต้นทุน": "No cost data yet", "มูลค่ารวม (บาท)": "Total value (THB)", "ของมูลค่ารวม": "of total value", "ยังไม่มีต้นทุน": "No cost yet", "รุ่นที่มียอดคงเหลือ": "models with stock", "ทุน/ชิ้น": "Cost/unit", "มูลค่า": "Value", "ไม่มียอดขาย": "No sales", "ของค้าง (พอขายเกิน 24 เดือน หรือไม่มียอดขายเฉลี่ย)": "Slow stock (over 24 months of cover or no average sales)", "ต้นทุนต่อชิ้น": "Unit cost", "มูลค่าคงเหลือ": "Stock value", "หมายเหตุต้นทุน": "Cost note", "ทั้งหมด": "All", "รายการราคา": "Price list", "ข้อมูลลับ · เห็นเฉพาะผู้ก่อตั้งและเจ้าของ": "Confidential · Founder and Owner only", "Triple P: Pricelist 20.08.2025 (ราคาปรับแล้ว) · Project: Price list 01.01.2023": "Triple P: Pricelist 20.08.2025 (adjusted price) · Project: Price list 01.01.2023", "ค้นหาชื่อสินค้าหรือวัตต์": "Search product name or watt", "ค้นหาราคา": "Search prices", "หมวดสินค้า": "Product category", "ไม่พบรายการ": "No items found", "ชื่อสินค้า": "Product name", "วัตต์": "Watt", "บรรจุ/ลัง": "Pack/carton", "ไม่รวม VAT": "Ex. VAT", "รวม VAT": "Incl. VAT", "โหลดราคาไม่สำเร็จ ลองใหม่": "Could not load prices. Retry",
     "สต็อกสินค้า SWEEO": "SWEEO Stock",
     "กำลังโหลดข้อมูล": "Loading stock",
     "โหมดมืด": "Dark mode", "โหมดสว่าง": "Light mode", "เว็บไซต์บริษัท SWEEO": "SWEEO company website",
@@ -89,6 +89,9 @@
   });
 
   const dynamic = [
+    [/^ต้นทุนต่อชิ้นจากรายงานอายุสินค้า (.*) · ยอดคงเหลือจากแอพ ณ ตอนนี้$/, "Unit cost from the inventory-age report $1 · balances from the app, live"],
+    [/^([\d,]+) รุ่นที่มีต้นทุน$/, "$1 models with cost"],
+    [/^รุ่นที่ยังไม่มีต้นทุน \(([\d,]+)\)$/, "Models without cost ($1)"],
     [/^แสดง ([\d,]+) รายการ$/, "Showing $1 items"],
     [/^ข้อมูล ณ (.+) · สัปดาห์เริ่ม (.+)$/, "Data as of $1 · Week starting $2"],
     [/^และอีก ([\d,]+) รายการ$/, "$1 more products"],

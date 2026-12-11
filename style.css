@@ -410,3 +410,20 @@ body.delivery-note-open{overflow:hidden}
 .f .customer-hint{font-size:.8rem;color:var(--muted)}
 .f .customer-new{display:flex;flex-direction:row;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:10px;background:var(--amber-soft);border:1px solid var(--amber);color:var(--ink);font-size:.84rem}
 .f .customer-new input{width:auto;margin-top:2px;flex:none}
+/* stock value at cost (founder/owner) */
+.value-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:4px 0 10px}
+.value-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.value-card small{color:var(--muted);font-size:.8rem}.value-card b{font-size:1.35rem;font-variant-numeric:tabular-nums}.value-card span{color:var(--muted);font-size:.8rem}
+.value-card.warn{border-color:var(--amber);background:var(--amber-soft)}
+.value-depts{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.value-dept{font-size:.8rem;border:1px solid var(--line);border-radius:999px;padding:3px 10px;background:var(--surface);font-variant-numeric:tabular-nums}
+.value-tools{display:flex;align-items:center;gap:8px;margin:8px 2px;flex-wrap:wrap;font-size:.85rem;color:var(--muted)}
+.value-tools select{padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
+.value-table{display:flex;flex-direction:column;gap:6px}
+.value-row{display:grid;grid-template-columns:minmax(0,2.2fr) repeat(4,minmax(0,1fr));gap:8px;align-items:center;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;color:var(--ink);font:inherit;cursor:pointer}
+.value-row.slow{border-left:4px solid var(--amber)}
+.value-name{display:flex;flex-direction:column;min-width:0}.value-name b{overflow-wrap:anywhere}.value-name small{color:var(--muted);font-size:.76rem}
+.value-cell{display:flex;flex-direction:column;font-variant-numeric:tabular-nums;text-align:right}.value-cell small{color:var(--muted);font-size:.72rem}.value-cell.strong{font-weight:700}
+.value-missing{margin:14px 2px}.value-missing summary{cursor:pointer;color:var(--muted);font-size:.88rem}
+.value-miss{padding:4px 0;border-bottom:1px solid var(--line);font-size:.86rem}.value-miss small{color:var(--muted)}
+@media (max-width:640px){.value-row{grid-template-columns:repeat(2,minmax(0,1fr))}.value-name{grid-column:1/-1}.value-cell{text-align:left}}

@@ -25,7 +25,7 @@ test("only founder and owner see the price tab", () => {
   for (const role of ["founder", "owner"]) assert.equal(P.canSeePrices(role), true);
   for (const role of ["admin", "warehouse", "auditor", null, undefined, "visitor"]) assert.equal(P.canSeePrices(role), false);
   assert.match(app, /\$\("tabPrices"\)\.hidden = !priceView\.canSeePrices\(currentRole\)/);
-  assert.match(app, /!priceView\.canSeePrices\(currentRole\) && !\$\("viewPrices"\)\.hidden\) setTab\("stock"\)/);
+  assert.match(app, /!priceView\.canSeePrices\(currentRole\) && \(!\$\("viewPrices"\)\.hidden \|\| !\$\("viewValue"\)\.hidden\)\) setTab\("stock"\)/);
   assert.match(app, /priceRows = null/);
   assert.match(html, /id="tabPrices"[^>]*hidden/);
   assert.match(html, /<section id="viewPrices" hidden>/);

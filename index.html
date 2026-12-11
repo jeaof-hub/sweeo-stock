@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=customers-1">
+<link rel="stylesheet" href="style.css?v=stock-value-1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
@@ -61,6 +61,7 @@
       <button class="tab" role="tab" id="tabDeliveryNotes" aria-selected="false" type="button" hidden>ใบส่งของ</button>
       <button class="tab" role="tab" id="tabInvoices" aria-selected="false" type="button" hidden>INV <span id="invoiceBadge"></span></button>
       <button class="tab" role="tab" id="tabPrices" aria-selected="false" type="button" hidden>ราคา</button>
+      <button class="tab" role="tab" id="tabValue" aria-selected="false" type="button" hidden>มูลค่าสต็อก</button>
       <button class="tab" role="tab" id="tabAudit" aria-selected="false" type="button" hidden>รายการที่ถูกลบ</button>
       <button class="tab" role="tab" id="tabChanges" aria-selected="false" type="button" hidden>บันทึกการเปลี่ยนแปลง</button>
     </div>
@@ -142,6 +143,17 @@
     <div class="price-chips" id="priceChips" role="group" aria-label="หมวดสินค้า"></div>
     <div class="count"><span id="priceCount"></span></div>
     <div id="priceList" aria-live="polite"></div>
+  </section>
+
+  <section id="viewValue" hidden>
+    <div class="price-head"><div><h2>มูลค่าสต็อก (ราคาทุน)</h2><p class="price-source" id="valueSource"></p></div><span class="price-secret">ข้อมูลลับ · เห็นเฉพาะผู้ก่อตั้งและเจ้าของ</span></div>
+    <div class="value-cards" id="valueCards"></div>
+    <div class="value-depts" id="valueDepts"></div>
+    <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="valueQuery" type="search" placeholder="ค้นหารุ่น รหัส หรือแผนก" autocomplete="off" aria-label="ค้นหามูลค่าสต็อก"></div>
+    <div class="value-tools"><label for="valueSort">เรียงตาม</label><select id="valueSort"><option value="value">มูลค่ามากไปน้อย</option><option value="slow">ของค้างก่อน</option><option value="cover">อยู่ได้นานที่สุด</option></select><span class="count" id="valueCount"></span></div>
+    <div id="valueList" aria-live="polite"></div>
+    <details class="value-missing" id="valueMissingBox"><summary id="valueMissingTitle"></summary><div id="valueMissing"></div></details>
   </section>
 
   <section id="viewChanges" hidden>
@@ -392,8 +404,8 @@
 <datalist id="invoiceCustomerList"></datalist>
 <datalist id="endCustList"></datalist>
 
-<script src="i18n-zh-TW.js?v=multi-note-inv-1"></script>
-<script src="i18n.js?v=multi-note-inv-1"></script>
+<script src="i18n-zh-TW.js?v=stock-value-1"></script>
+<script src="i18n.js?v=stock-value-1"></script>
 <script src="pwa.js?v=1"></script>
 <script src="delivery-note.js?v=end-customer-1"></script>
 <script src="delivery-pdf.js?v=1"></script>
@@ -403,6 +415,7 @@
 <script src="dispatch-view.js?v=void-line-1"></script>
 <script src="price-list.js?v=1"></script>
 <script src="customers.js?v=1"></script>
-<script src="app.js?v=customers-1"></script>
+<script src="stock-value.js?v=1"></script>
+<script src="app.js?v=stock-value-1"></script>
 </body>
 </html>

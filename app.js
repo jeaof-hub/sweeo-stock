@@ -39,6 +39,8 @@
   let dashboard = null;
   let priceRows = null, priceCategory = "", priceLoading = false;
   const priceView = window.SWEEO_PRICE_LIST;
+  const valueView = window.SWEEO_STOCK_VALUE;
+  let itemCosts = [];               // founder/owner only (RLS returns nothing to other roles)
   let moreStockChanges = false;
   let calc = new Map();            // id -> {inQ,out,bal,status}
   let staffNames = {};
@@ -138,7 +140,7 @@
     items = new Map(rows.map(r => [r.id, r])); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; moreStockChanges = false;
   }
   async function loadMember(signal) {
-    const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions, customerRows, aliasRows] = await Promise.all([
+    const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions, customerRows, aliasRows, costRows] = await Promise.all([
       fetchAll(() => sb.from("items").select("*").eq("active", true).order("id"), signal),
       fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,dispatch_request_line_id").is("deleted_at", null).order("id"), signal),
       canManageStock() ? fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,deleted_at,deleted_by").not("deleted_at", "is", null).order("deleted_at", { ascending: false }), signal) : Promise.resolve([]),
@@ -153,7 +155,8 @@
       withSignal(sb.rpc("dashboard_summary"), signal),
       canManageStock() ? withSignal(sb.from("dispatch_line_additions").select("*").order("requested_at", { ascending: false }), signal) : Promise.resolve({ data: [] }),
       withSignal(sb.from("customers").select("*").order("name"), signal),
-      withSignal(sb.from("customer_aliases").select("alias_key,alias,customer_id"), signal)
+      withSignal(sb.from("customer_aliases").select("alias_key,alias,customer_id"), signal),
+      priceView.canSeePrices(currentRole) ? withSignal(sb.from("item_costs").select("item_id,unit_cost,as_of,note"), signal) : Promise.resolve({ data: [] })
     ]);
     items = new Map(its.map(r => [r.id, r]));
     entries = mvs.map(m => ({ ...m, qty: Number(m.qty), date: m.date ? String(m.date).slice(0, 10) : null }));
@@ -173,6 +176,7 @@
     // Before migration 35 the tables do not exist: fall back to free text without warnings.
     customerList = customerRows.error ? [] : (customerRows.data || []);
     customerIndex = customerRows.error ? new Map() : CUST.index(customerList, aliasRows.error ? [] : aliasRows.data);
+    itemCosts = costRows.error ? [] : (costRows.data || []);   // before migration 37 the table is missing
   }
   const reloadCoordinator = window.SWEEO_REALTIME_LIFECYCLE.createReloadCoordinator({
     timeoutMs: 20000,
@@ -285,7 +289,7 @@
     $("tabMine").hidden = !["warehouse", "admin"].includes(currentRole);
     $("tabDeliveryNotes").hidden = !dispatchView.canSeeDeliveryNotes(currentRole);
     $("tabInvoices").hidden = !canManageInvoices();
-    $("tabPrices").hidden = !priceView.canSeePrices(currentRole);
+    $("tabPrices").hidden = !priceView.canSeePrices(currentRole); $("tabValue").hidden = !priceView.canSeePrices(currentRole);
     $("outBtn").textContent = currentRole === "warehouse" ? "ขอเบิก" : "เบิกสินค้า";
     $("alerts").hidden = !isMember; $("exportBtn").hidden = !canManageStock();
     $("manageUsersBtn").hidden = !canManageUsers();
@@ -304,8 +308,8 @@
       $("pw1").value = ""; $("pw2").value = ""; $("pwMsg").textContent = "";
       openDlg($("dPw"));
     }
-    if (!isMember || !canManageStock() && !$("viewAudit").hidden || !canManageUsers() && !$("viewChanges").hidden || !canManageInvoices() && !$("viewInvoices").hidden || !dispatchView.canSeeDeliveryNotes(currentRole) && !$("viewDeliveryNotes").hidden || !priceView.canSeePrices(currentRole) && !$("viewPrices").hidden) setTab("stock");
-    items = new Map(); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; priceRows = null; priceCategory = ""; $("priceList").innerHTML = ""; $("priceChips").innerHTML = ""; $("priceCount").textContent = ""; $("priceQuery").value = ""; dispatchRequests = []; dispatchLines = []; dispatchAdditions = []; pendingByItem = new Map(); moreStockChanges = false; statusFilter = "";
+    if (!isMember || !canManageStock() && !$("viewAudit").hidden || !canManageUsers() && !$("viewChanges").hidden || !canManageInvoices() && !$("viewInvoices").hidden || !dispatchView.canSeeDeliveryNotes(currentRole) && !$("viewDeliveryNotes").hidden || !priceView.canSeePrices(currentRole) && (!$("viewPrices").hidden || !$("viewValue").hidden)) setTab("stock");
+    items = new Map(); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; priceRows = null; priceCategory = ""; itemCosts = []; $("valueList").innerHTML = ""; $("valueQuery").value = ""; $("priceList").innerHTML = ""; $("priceChips").innerHTML = ""; $("priceCount").textContent = ""; $("priceQuery").value = ""; dispatchRequests = []; dispatchLines = []; dispatchAdditions = []; pendingByItem = new Map(); moreStockChanges = false; statusFilter = "";
     $("list").innerHTML = `<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>`;
     await reload();
     if (isMember) {
@@ -712,6 +716,7 @@
     $("tabDeliveryNotes").setAttribute("aria-selected", String(which === "deliveryNotes"));
     $("tabInvoices").setAttribute("aria-selected", String(which === "invoices"));
     $("tabPrices").setAttribute("aria-selected", String(which === "prices")); $("viewPrices").hidden = which !== "prices";
+    $("tabValue").setAttribute("aria-selected", String(which === "value")); $("viewValue").hidden = which !== "value";
     $("viewDashboard").hidden = which !== "dashboard"; $("viewStock").hidden = which !== "stock"; $("viewLog").hidden = which !== "log"; $("viewAudit").hidden = which !== "audit"; $("viewChanges").hidden = which !== "changes"; $("viewPending").hidden = which !== "pending"; $("viewMine").hidden = which !== "mine"; $("viewDeliveryNotes").hidden = which !== "deliveryNotes"; $("viewInvoices").hidden = which !== "invoices";
     if (which === "dashboard") renderDashboard();
     if (which === "log") renderLog();
@@ -721,6 +726,7 @@
     if (which === "deliveryNotes") renderDeliveryNotes();
     if (which === "invoices") renderInvoices();
     if (which === "prices") openPrices();
+    if (which === "value") renderStockValue();
   }
   $("tabDashboard").onclick = () => setTab("dashboard");
   $("tabStock").onclick = () => setTab("stock"); $("tabLog").onclick = () => setTab("log"); $("tabAudit").onclick = () => { if (canManageStock()) setTab("audit"); };
@@ -729,6 +735,42 @@
   $("tabDeliveryNotes").onclick = () => { if (dispatchView.canSeeDeliveryNotes(currentRole)) setTab("deliveryNotes"); };
   $("tabInvoices").onclick = () => { if (canManageInvoices()) setTab("invoices"); };
   $("tabPrices").onclick = () => { if (priceView.canSeePrices(currentRole)) setTab("prices"); };
+  $("tabValue").onclick = () => { if (priceView.canSeePrices(currentRole)) setTab("value"); };
+
+  /* ---------- stock value at cost (founder/owner only; enforced by RLS) ---------- */
+  const baht = n => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
+  const baht2 = n => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function itemCostLine(id, bal) {
+    const cost = priceView.canSeePrices(currentRole) && itemCosts.find(x => x.item_id === id);
+    if (!cost) return "";
+    const unit = Number(cost.unit_cost) || 0;
+    return `<dt>ต้นทุนต่อชิ้น</dt><dd>${baht2(unit)} บาท <small class="muted">(${esc(thDate(String(cost.as_of).slice(0, 10)))})</small></dd><dt>มูลค่าคงเหลือ</dt><dd>${baht(unit * Math.max(bal, 0))} บาท</dd>${cost.note ? `<dt>หมายเหตุต้นทุน</dt><dd data-no-translate>${esc(cost.note)}</dd>` : ""}`;
+  }
+  function renderStockValue() {
+    if (!priceView.canSeePrices(currentRole)) return;
+    const s = valueView.summarize([...items.values()], id => calc.get(id)?.bal || 0, itemCosts);
+    if (!itemCosts.length) { $("valueSource").textContent = ""; $("valueCards").innerHTML = ""; $("valueDepts").innerHTML = ""; $("valueList").innerHTML = `<div class="state"><p>${esc(t("ยังไม่มีข้อมูลต้นทุน"))}</p></div>`; $("valueMissingBox").hidden = true; return; }
+    $("valueSource").textContent = t(`ต้นทุนต่อชิ้นจากรายงานอายุสินค้า ${s.asOf ? thDate(s.asOf) : ""} · ยอดคงเหลือจากแอพ ณ ตอนนี้`);
+    const pct = s.total ? Math.round(s.slow / s.total * 100) : 0;
+    $("valueCards").innerHTML = `<div class="value-card"><small>${esc(t("มูลค่ารวม (บาท)"))}</small><b>${baht(s.total)}</b><span>${esc(t(`${fmt(s.rows.length)} รุ่นที่มีต้นทุน`))}</span></div>
+      <div class="value-card warn"><small>${esc(t(`ของค้าง (พอขายเกิน ${valueView.SLOW_MONTHS} เดือน หรือไม่มียอดขายเฉลี่ย)`))}</small><b>${baht(s.slow)}</b><span>${pct}% ${esc(t("ของมูลค่ารวม"))}</span></div>
+      <div class="value-card"><small>${esc(t("ยังไม่มีต้นทุน"))}</small><b>${fmt(s.missing.length)}</b><span>${esc(t("รุ่นที่มียอดคงเหลือ"))}</span></div>`;
+    $("valueDepts").innerHTML = s.byDept.map(([d, v]) => `<span class="value-dept"><b data-no-translate>${esc(d)}</b> ${baht(v)}</span>`).join("");
+    const rows = valueView.filterRows(s.rows, { query: $("valueQuery").value, sort: $("valueSort").value });
+    $("valueCount").textContent = t(`แสดง ${rows.length} รายการ`);
+    $("valueList").innerHTML = rows.length ? `<div class="value-table">${rows.slice(0, 400).map(r => `<button type="button" class="value-row${r.slow ? " slow" : ""}" data-value-item="${esc(r.item.id)}">
+      <span class="value-name" data-no-translate><b>${esc(r.item.model || r.item.code || "–")}</b><small>${esc([r.item.code, r.item.dept].filter(Boolean).join(" · "))}</small></span>
+      <span class="value-cell"><small>${esc(t("คงเหลือ"))}</small>${fmt(r.bal)}</span>
+      <span class="value-cell"><small>${esc(t("ทุน/ชิ้น"))}</small>${baht2(r.unit)}</span>
+      <span class="value-cell strong"><small>${esc(t("มูลค่า"))}</small>${baht(r.value)}</span>
+      <span class="value-cell"><small>${esc(t("พอขาย"))}</small>${r.cover === null ? esc(t("ไม่มียอดขาย")) : esc(t(`${fmt(Math.round(r.cover))} เดือน`))}</span></button>`).join("")}</div>` : `<div class="state"><p>${esc(t("ไม่พบรายการ"))}</p></div>`;
+    $("valueMissingBox").hidden = !s.missing.length;
+    $("valueMissingTitle").textContent = t(`รุ่นที่ยังไม่มีต้นทุน (${s.missing.length})`);
+    $("valueMissing").innerHTML = s.missing.sort((a, b) => b.bal - a.bal).map(m => `<div class="value-miss" data-no-translate>${esc(m.item.model || m.item.code || "–")} <small>${esc(m.item.dept || "")} · ${fmt(m.bal)}</small></div>`).join("");
+  }
+  $("valueQuery").addEventListener("input", renderStockValue);
+  $("valueSort").addEventListener("change", renderStockValue);
+  $("valueList").addEventListener("click", e => { const b = e.target.closest("[data-value-item]"); if (b) openItem(b.dataset.valueItem); });
 
   /* ---------- price list (founder/owner only; enforced by RLS) ---------- */
   async function openPrices() {
@@ -1085,6 +1127,7 @@
     }
     renderAlerts(); renderList();
     if (!$("viewDashboard").hidden) renderDashboard();
+    if (!$("viewValue").hidden) renderStockValue();
     const pendingCount = dispatchRequests.filter(r => (r.status === "pending" && canReviewDispatch(r)) || needsRevisionReview(r.id)).length;
     $("pendingBadge").textContent = pendingCount ? `(${pendingCount})` : "";
     const invoiceWaitingCount = unresolvedInvoiceLines().length;
@@ -1118,7 +1161,7 @@
       ${canRecord() || canManageStock() ? `<div class="btnrow">${canDispatch() ? `<button class="btn primary sm" type="button" data-act="out">${["warehouse","admin"].includes(currentRole) ? "ส่งคำขอเบิกรายการนี้" : "เบิกรายการนี้"}</button>` : ""}${canReceive() ? '<button class="btn sm" type="button" data-act="in">รับเข้า</button>' : ""}${canManageStock() ? '<button class="btn sm" type="button" data-act="count">ปรับยอดตามการนับ</button><button class="btn sm" type="button" data-act="edit">แก้ไขข้อมูลสินค้า</button>' : ""}</div>` : ""}
       <dl class="meta"><dt>รหัสสินค้า</dt><dd>${esc(it.code || "–")}</dd><dt>ประเภท</dt><dd>${esc(it.type)}</dd><dt>แผนก</dt><dd>${esc(it.dept)}</dd><dt>ที่เก็บ</dt><dd>${esc(it.loc || "–")}</dd>
       ${it.avg_month != null ? `<dt>ขายเฉลี่ยต่อเดือน</dt><dd>${fmt(avg)} ชิ้น</dd>` : ""}${rop ? `<dt>จุดสั่งผลิต</dt><dd>${fmt(rop)} ชิ้น${c.status ? " (" + statusLabel[c.status] + ")" : ""}</dd>` : ""}
-      ${cover !== null ? `<dt>พอขายอีกประมาณ</dt><dd>${fmt(cover)} เดือน</dd>` : ""}<dt>หมายเหตุ</dt><dd>${esc(it.remark || "–")}</dd></dl><h3>ประวัติรับเข้า/ส่งออก</h3>`;
+      ${cover !== null ? `<dt>พอขายอีกประมาณ</dt><dd>${fmt(cover)} เดือน</dd>` : ""}${itemCostLine(id, c.bal)}<dt>หมายเหตุ</dt><dd>${esc(it.remark || "–")}</dd></dl><h3>ประวัติรับเข้า/ส่งออก</h3>`;
     if (!hist.length) h += `<p class="note">ยังไม่มีรายการรับเข้าหรือส่งออกของสินค้านี้</p>`;
     else {
       h += `<div class="tbl"><table><thead><tr><th>วันที่</th><th>ลูกค้า / เอกสาร</th><th>แผนก</th><th class="n">ส่งออก</th><th class="n">รับเข้า</th><th>ผู้บันทึก</th></tr></thead><tbody>`;

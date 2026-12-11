@@ -9,13 +9,14 @@ const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Conte
 
 const customers = [
  {id:'c-tp',name:'TripleP Electric Supplies Co.,Ltd.',kind:'customer',active:true},
- {id:'c-pf',name:'Pine Field Co.,Ltd.',kind:'customer',active:true},
+ {id:'c-pf',name:'Pine Field Co.,Ltd.',kind:'customer',active:true,has_end_customer:true},
+ {id:'c-e1',name:'Pinthong',kind:'end_customer',active:true},
  {id:'c-si',name:'STOCK IN',kind:'internal',active:true}
 ];
 const aliases = [{alias_key:'triple p',alias:'Triple P',customer_id:'c-tp'}];
 const requests = [
  {id:'req-a',status:'approved',requester_id:'wh',requester_role:'warehouse',document_date:'2026-12-01',delivery_date:'2026-12-01',delivery_note_no:'TD-20261201-00090',customer:'TripleP Electric Supplies Co.,Ltd.',created_at:'2026-12-01T02:00:00Z'},
- {id:'req-b',status:'approved',requester_id:'wh',requester_role:'warehouse',document_date:'2026-12-02',delivery_date:'2026-12-02',delivery_note_no:'TD-20261202-00091',customer:'Pine Field Co.,Ltd.',created_at:'2026-12-02T02:00:00Z'}
+ {id:'req-b',status:'approved',requester_id:'wh',requester_role:'warehouse',document_date:'2026-12-02',delivery_date:'2026-12-02',delivery_note_no:'TD-20261202-00091',customer:'Pine Field Co.,Ltd.',end_customer:'Pinthong',created_at:'2026-12-02T02:00:00Z'}
 ];
 const lines = [
  {id:'line-a',request_id:'req-a',item_id:'item-1',requested_qty:5,approved_qty:5,purpose:'sale',movement_id:'m1'},
@@ -29,7 +30,7 @@ window.supabase={createClient(){
  const missing=${withCustomers?'[]':'["customers","customer_aliases"]'};
  function query(data,error=null){const q={then(a,b){return Promise.resolve({data:error?null:data,error}).then(a,b)},insert(rows){window.testInserts.push(rows);return query(null)}};for(const k of ['select','eq','is','not','order','range','limit','abortSignal','lt','in'])q[k]=()=>q;return q;}
  return {
-  rpc(name,args){window.testRpc.push({name,args});const data=name==='my_role'?'${role}':name==='my_username'?'${role}':name==='staff_display_names'?[]:name==='dashboard_summary'?{}:name==='create_dispatch_request'?'req-new':['create_invoice'].includes(name)?true:[];return query(data)},
+  rpc(name,args){window.testRpc.push({name,args});const data=name==='my_role'?'${role}':name==='my_username'?'${role}':name==='staff_display_names'?[]:name==='dashboard_summary'?{}:name==='create_dispatch_request'?'req-new':name==='set_dispatch_end_customer'?'Pinthong':['create_invoice'].includes(name)?true:[];return query(data)},
   from(name){return missing.includes(name)?query(null,{code:'42P01',message:'relation does not exist'}):query(tables[name]||[])},
   channel(){const c={on(){return c},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return c}};return c},removeChannel(){},realtime:{setAuth(){}},
   auth:{onAuthStateChange(cb){setTimeout(()=>cb('INITIAL_SESSION',{access_token:'t',user:{id:'u-${role}',email:'${role}@example.test'}}),0)},signOut(){return Promise.resolve()},getSession(){return Promise.resolve({data:{session:{access_token:'t'}},error:null})}}
@@ -148,6 +149,45 @@ const options = page => page.evaluate(() => [...document.querySelectorAll('#cust
    await page.click('#eSave');
    await page.waitForSelector('#dEntryReview[open]');
    assert.deepEqual(errors, []);
+   await page.close();
+  }
+  // 7. End customer: only for Pine Field, saved after the request, shown on cards; hidden for other customers.
+  {
+   const {page,errors} = await open(browser, 'owner');
+   await startDispatch(page);
+   assert.equal(await page.locator('#eEndCustField').isHidden(), true);
+   await page.fill('#eCust', 'pine field co.,ltd.'); await page.locator('#eCust').dispatchEvent('change');
+   assert.equal(await page.locator('#eEndCustField').isVisible(), true);
+   assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#endCustList option')].map(o => o.value)), ['Pinthong']);
+   assert.equal(await page.evaluate(() => [...document.querySelectorAll('#custList option')].map(o => o.value).includes('Pinthong')), false);
+   await page.fill('#eEndCust', 'pinthong');
+   await page.click('#eSave');
+   await page.waitForSelector('#dEntryReview[open]');
+   await page.click('#erConfirm');
+   await page.waitForFunction(() => testRpc.some(c => c.name === 'set_dispatch_end_customer'));
+   const order = await page.evaluate(() => testRpc.map(c => c.name).filter(n => /dispatch/.test(n)));
+   assert.ok(order.indexOf('create_dispatch_request') < order.indexOf('set_dispatch_end_customer'));
+   assert.deepEqual(await page.evaluate(() => testRpc.find(c => c.name === 'set_dispatch_end_customer').args), {p_request_id:'req-new',p_end_customer:'pinthong'});
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
+  {
+   const {page} = await open(browser, 'owner');
+   await startDispatch(page);
+   await page.fill('#eCust', 'Pine Field Co.,Ltd.'); await page.locator('#eCust').dispatchEvent('change');
+   await page.fill('#eEndCust', 'Pinthong');
+   await page.fill('#eCust', 'TripleP Electric Supplies Co.,Ltd.'); await page.locator('#eCust').dispatchEvent('change');
+   assert.equal(await page.locator('#eEndCustField').isHidden(), true);
+   await page.click('#eSave'); await page.waitForSelector('#dEntryReview[open]'); await page.click('#erConfirm');
+   await page.waitForFunction(() => testRpc.some(c => c.name === 'create_dispatch_request'));
+   await page.waitForTimeout(300);
+   assert.equal(await page.evaluate(() => testRpc.some(c => c.name === 'set_dispatch_end_customer')), false, 'no end customer for TripleP');
+   await page.close();
+  }
+  {
+   const {page} = await open(browser, 'owner');
+   await page.click('#tabDeliveryNotes');
+   assert.match(await page.locator('#viewDeliveryNotes').innerText(), /Pine Field Co\.,Ltd\. → Pinthong/);
    await page.close();
   }
   console.log('customers browser regression: PASS');

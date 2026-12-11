@@ -152,7 +152,7 @@
         : Promise.resolve([]),
       withSignal(sb.rpc("dashboard_summary"), signal),
       canManageStock() ? withSignal(sb.from("dispatch_line_additions").select("*").order("requested_at", { ascending: false }), signal) : Promise.resolve({ data: [] }),
-      withSignal(sb.from("customers").select("id,name,kind,active").order("name"), signal),
+      withSignal(sb.from("customers").select("*").order("name"), signal),
       withSignal(sb.from("customer_aliases").select("alias_key,alias,customer_id"), signal)
     ]);
     items = new Map(its.map(r => [r.id, r]));
@@ -661,7 +661,7 @@
     const m = $("lMonth").value, k = $("lKind").value, dp = $("lDept").value;
     const q = $("lq").value.trim().toLowerCase(), terms = q ? q.split(/\s+/) : [];
     const arr = entries.filter(e => (m === "__undated__" ? !e.date : (!m || (e.date && e.date.startsWith(m)))) && (!k || e.kind === k) && (!dp || e.dept === dp) &&
-      (!terms.length || terms.every(w => [e.customer, e.doc_no, e.dept, e.note, e.code, e.model, itemName(items.get(e.item_id))].join(" ").toLowerCase().includes(w))))
+      (!terms.length || terms.every(w => [e.customer, entryEndCustomer(e), e.doc_no, e.dept, e.note, e.code, e.model, itemName(items.get(e.item_id))].join(" ").toLowerCase().includes(w))))
       .sort(newerFirst);
     let tin = 0, tout = 0; arr.forEach(e => e.kind === "in" ? tin += e.qty : tout += e.qty);
     $("lcount").textContent = `${fmt(arr.length)} รายการ  ส่งออกรวม ${fmt(tout)} ชิ้น  รับเข้ารวม ${fmt(tin)} ชิ้น`;
@@ -674,7 +674,7 @@
     $("log").innerHTML = `<div class="log-groups">${[...groups.values()].map(group => {
       const first = group[0], total = group.reduce((sum, e) => sum + e.qty, 0);
       const title = first.doc_no || first.customer || (first.kind === "in" ? "รับเข้า" : "ส่งออก");
-      return `<article class="log-card"><div class="log-card-head"><div><b>${esc(title)}</b><small>${first.date ? esc(thDate(first.date)) : "ไม่ระบุวันที่"} · ${esc(first.customer || "–")} · ${esc(first.dept || "–")}</small></div><div class="log-card-total">${first.kind === "in" ? "+" : "−"}${fmt(total)}<small>${fmt(group.length)} รายการ</small></div></div>${group.map(e => { const it=items.get(e.item_id); return `<button type="button" class="row" data-eid="${esc(e.id)}"><div class="m">${esc(it ? itemName(it) : (e.model || e.code || "(ไม่ทราบรุ่น)"))}</div><div class="q ${e.kind}">${e.kind === "in" ? "+" : "−"}${fmt(e.qty)}</div><div class="s">${esc(recorderLabel(e.created_by,e.source))}</div></button>`; }).join("")}</article>`;
+      return `<article class="log-card"><div class="log-card-head"><div><b>${esc(title)}</b><small>${first.date ? esc(thDate(first.date)) : "ไม่ระบุวันที่"} · ${esc(customerLabel(first.customer, entryEndCustomer(first)) || "–")} · ${esc(first.dept || "–")}</small></div><div class="log-card-total">${first.kind === "in" ? "+" : "−"}${fmt(total)}<small>${fmt(group.length)} รายการ</small></div></div>${group.map(e => { const it=items.get(e.item_id); return `<button type="button" class="row" data-eid="${esc(e.id)}"><div class="m">${esc(it ? itemName(it) : (e.model || e.code || "(ไม่ทราบรุ่น)"))}</div><div class="q ${e.kind}">${e.kind === "in" ? "+" : "−"}${fmt(e.qty)}</div><div class="s">${esc(recorderLabel(e.created_by,e.source))}</div></button>`; }).join("")}</article>`;
     }).join("")}</div>`;
   }
   $("log").addEventListener("click", e => { const r = e.target.closest(".row"); if (r) openEntry(r.dataset.eid); });
@@ -815,7 +815,7 @@
     const hasPending=hasPendingRevision(request.id);
     const additionRows=request.status==="approved"&&canManageStock()?dispatchAdditions.filter(a=>a.request_id===request.id&&a.status!=="approved").map(additionRow).join(""):"";
     const pendingTag=pendingAdditions(request.id).length?'<span class="tag warning">รออนุมัติเพิ่มสินค้า</span>':pendingQtyLines(request.id).length?'<span class="tag warning">รออนุมัติแก้จำนวน</span>':"";
-    return `<article class="request-card" data-request="${esc(request.id)}"><div class="request-head"><div><b>${esc(request.delivery_note_no || "ฉบับเดิม")}</b><small>${esc(request.customer || "ไม่ระบุลูกค้า")} · ${esc(thDate(request.document_date))} · ${esc(staffNames[request.requester_id] || "พนักงาน")}</small></div><div class="request-statuses"><span class="tag">${esc(requestStatusLabel[request.status] || request.status)}</span>${hasPending?pendingTag:request.status === "approved" ? `<span class="tag">${esc(requestInvoiceState(request))}</span>` : ""}</div></div><div class="request-lines">${lineRows}${additionRows}</div>${hasPending&&request.status==="approved"?'<p class="note">มีรายการแก้ไขรออนุมัติ จึงยังพิมพ์ใบส่งของและจัดการ INV ไม่ได้</p>':""}${request.rejection_reason ? `<p class="msg">เหตุผล: ${esc(request.rejection_reason)}</p>` : ""}<div class="btnrow">${canManageStock()&&request.status==="approved" ? `<button class="btn sm" type="button" data-add-line="${esc(request.id)}">เพิ่มสินค้า</button>` : ""}${printLabel&&!hasPending ? `<button class="btn sm" data-request-action="delivery">${esc(printLabel)}</button>` : ""}${canManageInvoices() && request.status === "approved" && activeRequestLines(request.id).length&&!hasPending ? '<button class="btn sm" data-request-action="invoice">กำหนด INV</button>' : ""}</div></article>`;
+    return `<article class="request-card" data-request="${esc(request.id)}"><div class="request-head"><div><b>${esc(request.delivery_note_no || "ฉบับเดิม")}</b><small>${esc(customerLabel(request.customer, request.end_customer) || "ไม่ระบุลูกค้า")} · ${esc(thDate(request.document_date))} · ${esc(staffNames[request.requester_id] || "พนักงาน")}</small></div><div class="request-statuses"><span class="tag">${esc(requestStatusLabel[request.status] || request.status)}</span>${hasPending?pendingTag:request.status === "approved" ? `<span class="tag">${esc(requestInvoiceState(request))}</span>` : ""}</div></div><div class="request-lines">${lineRows}${additionRows}</div>${hasPending&&request.status==="approved"?'<p class="note">มีรายการแก้ไขรออนุมัติ จึงยังพิมพ์ใบส่งของและจัดการ INV ไม่ได้</p>':""}${request.rejection_reason ? `<p class="msg">เหตุผล: ${esc(request.rejection_reason)}</p>` : ""}<div class="btnrow">${canManageStock()&&request.status==="approved" ? `<button class="btn sm" type="button" data-add-line="${esc(request.id)}">เพิ่มสินค้า</button>` : ""}${printLabel&&!hasPending ? `<button class="btn sm" data-request-action="delivery">${esc(printLabel)}</button>` : ""}${canManageInvoices() && request.status === "approved" && activeRequestLines(request.id).length&&!hasPending ? '<button class="btn sm" data-request-action="invoice">กำหนด INV</button>' : ""}</div></article>`;
   }
 
   function renderDeliveryNotes() {
@@ -831,7 +831,7 @@
     target.innerHTML = rows.length ? `<div class="requests">${rows.map(r => {
       const revisionLines=pendingQtyLines(r.id).filter(l=>l.qty_change_requested_by!==session?.user.id), reviewAdds=pendingAdditions(r.id).filter(canReviewAddition), revisionReview=which==="pending"&&(revisionLines.length>0||reviewAdds.length>0)&&canManageStock();
       const lines = revisionReview?revisionLines:requestLines(r.id); const review = !revisionReview&&which === "pending" && canReviewDispatch(r);
-      return `<article class="request-card" data-request="${esc(r.id)}"><div class="request-head"><div><b>${esc(r.customer || "ไม่ระบุลูกค้า")}</b><small>${esc(r.delivery_note_no || "ฉบับเดิม")} ${r.doc_no ? `· เลขอ้างอิงเดิม ${esc(r.doc_no)}` : ""} · ${esc(thDate(r.document_date))} · ${esc(staffNames[r.requester_id] || "พนักงาน")}</small></div><span class="tag">${requestInvoiceState(r) || requestStatusLabel[r.status] || r.status}</span></div>
+      return `<article class="request-card" data-request="${esc(r.id)}"><div class="request-head"><div><b>${esc(customerLabel(r.customer, r.end_customer) || "ไม่ระบุลูกค้า")}</b><small>${esc(r.delivery_note_no || "ฉบับเดิม")} ${r.doc_no ? `· เลขอ้างอิงเดิม ${esc(r.doc_no)}` : ""} · ${esc(thDate(r.document_date))} · ${esc(staffNames[r.requester_id] || "พนักงาน")}</small></div><span class="tag">${requestInvoiceState(r) || requestStatusLabel[r.status] || r.status}</span></div>
       <div class="request-lines">${lines.map(l => `<label><span>${esc(itemName(items.get(l.item_id)))} <small>${revisionReview?`ขอแก้ ${fmt(l.approved_qty)} → ${fmt(l.qty_change_requested_qty)} · ${esc(l.qty_change_reason||"")}`:`ขอ ${fmt(l.requested_qty)} · ${esc(purposeLabel[l.purpose] || purposeLabel.sale)} · ${l.return_required ? "คืน" : "ไม่คืน"}${r.status === "approved" ? ` · ${esc(lineInvoiceLabel(l))}` : ""}`}</small></span>${revisionReview?`<span class="line-actions"><button class="btn primary sm" data-qty-approve="${esc(l.id)}">อนุมัติ</button><button class="btn danger sm" data-qty-reject="${esc(l.id)}">ปฏิเสธ</button></span>`:review ? `<input class="approve-qty" data-line="${esc(l.id)}" data-requested="${esc(l.requested_qty)}" type="number" min="1" max="${esc(l.requested_qty)}" step="1" value="${esc(l.requested_qty)}">` : `<b>${fmt(l.approved_qty ?? l.requested_qty)}</b>`}</label>`).join("")}${revisionReview?reviewAdds.map(additionRow).join(""):""}</div>
       ${r.note ? `<p class="note">${esc(r.note)}</p>` : ""}${r.rejection_reason ? `<p class="msg">เหตุผล: ${esc(r.rejection_reason)}</p>` : ""}
       <div class="btnrow">${review ? '<button class="btn primary sm" data-request-action="approve">อนุมัติ</button><button class="btn danger sm" data-request-action="reject">ปฏิเสธ</button>' : ""}${which === "mine" && r.status === "pending" ? '<button class="btn sm" data-request-action="edit">แก้ไข</button><button class="btn danger sm" data-request-action="cancel">ยกเลิกคำขอ</button>' : ""}${!revisionReview&&["pending","approved"].includes(r.status)&&!hasPendingRevision(r.id) ? `<button class="btn sm" data-request-action="delivery">${r.status === "approved" ? "พิมพ์ / บันทึก PDF" : "ดูใบส่งของฉบับร่าง"}</button>` : ""}${!revisionReview&&canManageInvoices() && r.status === "approved"&&!hasPendingRevision(r.id) ? '<button class="btn sm" data-request-action="invoice">กำหนด INV</button>' : ""}</div></article>`;
@@ -962,6 +962,12 @@
     const approved = new Set(dispatchRequests.filter(r => r.status === "approved").map(r => r.id));
     return dispatchLines.filter(l => approved.has(l.request_id) && !l.voided_at && l.qty_change_status !== "pending" && !hasPendingRevision(l.request_id) && !l.invoice_id && !l.no_invoice_reason);
   }
+  const customerLabel = (customer, endCustomer) => endCustomer ? `${customer || ""} → ${endCustomer}` : (customer || "");
+  function entryEndCustomer(e) {
+    if (!e.dispatch_request_line_id) return "";
+    const line = dispatchLines.find(l => l.id === e.dispatch_request_line_id);
+    return line ? (dispatchRequests.find(r => r.id === line.request_id)?.end_customer || "") : "";
+  }
   function invoiceRequest(line) { return dispatchRequests.find(r => r.id === line.request_id); }
   function invoiceAge(request) { return Math.max(0, Math.floor((Date.now() - new Date(request.delivery_date || request.document_date).getTime()) / 86400000)); }
   function renderInvoices() {
@@ -1073,6 +1079,7 @@
       const sorted = [...entries].sort(newerFirst);
       const recent = a => [...new Set(a.filter(Boolean))].slice(0, 80);
       fillDatalist($("custList"), customerList.length ? CUST.pickList(customerList) : recent(sorted.map(e => e.customer)));
+      fillDatalist($("endCustList"), CUST.endPickList(customerList));
       fillDatalist($("deptList"), [...new Set(entries.map(e => e.dept).filter(Boolean))].sort());
       fillDatalist($("saleList"), recent(sorted.map(e => e.sale)));
     }
@@ -1413,6 +1420,11 @@
   // Snaps a known spelling to the canonical name and asks for confirmation before a brand-new name is used.
   // Returns false only when the name is new and not yet confirmed (and `enforce` is set by the caller on save).
   function checkCustomerField(inputId, prefix, enforce = false) {
+    const ok = checkCustomerName(inputId, prefix, enforce);
+    if (inputId === "eCust") $("eEndCustField").hidden = !(formKind === "out" && CUST.hasEndCustomer(customerIndex, $("eCust").value));
+    return ok;
+  }
+  function checkCustomerName(inputId, prefix, enforce) {
     const input = $(inputId), hint = $(prefix + "Hint"), row = $(prefix + "NewRow"), box = $(prefix + "New");
     const isStockIn = inputId === "eCust" && formKind === "in";
     const r = customerIndex.size && !isStockIn ? CUST.resolve(customerIndex, input.value) : { status: "skip" };
@@ -1440,7 +1452,7 @@
     $("eCustL").textContent = kind === "out" ? "ลูกค้า" : "รับจาก / แหล่งที่มา";
     $("eDocField").hidden = kind === "out"; $("eInvL").textContent = "เลขที่เอกสารรับเข้า"; $("dEntry").dataset.legacyDocNo = "";
     $("eDate").value = today(); $("eDeliveryDate").value = today(); $("eInv").value = ""; $("eNote").value = ""; $("eDept").value = ""; $("eMsg").textContent = "";
-    $("eCust").value = kind === "in" ? "STOCK IN" : ""; checkCustomerField("eCust", "eCust");
+    $("eCust").value = kind === "in" ? "STOCK IN" : ""; $("eEndCust").value = ""; checkCustomerField("eCust", "eCust");
     $("eSave").textContent = "ตรวจสอบรายการ"; $("scanProduct").textContent = "สแกนรหัสสินค้า"; $("eMore").open = false;
     $("eLines").innerHTML = ""; addLine(itemId);
     openDlg($("dEntry"));
@@ -1489,23 +1501,31 @@
   $("erConfirm").onclick = async () => {
     if (!entryDraft) return;
     $("erConfirm").disabled = true;
-    let error, savedRequestId = "";
+    let error, savedRequestId = "", endCustomerError = "";
     if (entryDraft.kind === "out") {
       const args = { p_document_date: entryDraft.date, p_delivery_date: entryDraft.deliveryDate, p_customer: $("eCust").value.trim(), p_doc_no: entryDraft.rows[0]?.doc_no || "", p_dept: $("eDept").value.trim(), p_sale: $("eSale").value.trim(), p_note: $("eNote").value.trim(), p_lines: entryDraft.rows.map(r => ({ item_id: r.item_id, qty: r.qty, purpose: r.purpose, return_required: r.return_required, line_note: r.line_note })) };
       const requestId = entryDraft.requestId;
       const result = requestId ? await sb.rpc("update_dispatch_request", { p_request_id: requestId, ...args }) : await sb.rpc("create_dispatch_request", args);
       error = result.error; savedRequestId = requestId || result.data || "";
+      if (!error && savedRequestId) {
+        const endCustomer = $("eEndCustField").hidden ? "" : $("eEndCust").value.trim(), before = dispatchRequests.find(r => r.id === savedRequestId)?.end_customer || "";
+        if (endCustomer !== before) {
+          const saved = await sb.rpc("set_dispatch_end_customer", { p_request_id: savedRequestId, p_end_customer: endCustomer });
+          if (saved.error) endCustomerError = dbErr(saved.error);
+        }
+      }
     } else ({ error } = await sb.from("movements").insert(entryDraft.rows.map(movementRow)));
     $("erConfirm").disabled = false;
     if (error) { $("erMsg").textContent = dbErr(error); return; }
     const saved = entryDraft; entryDraft = null; $("dEntryReview").close(); toast(saved.kind === "out" && ["warehouse","admin"].includes(currentRole) ? "ส่งคำขอเบิกแล้ว" : `${saved.kind === "out" ? "บันทึกส่งออก" : "บันทึกรับเข้า"}แล้ว ${saved.rows.length} รายการ`); await reload();
+    if (endCustomerError) toast(`บันทึกใบเบิกแล้ว แต่บันทึกลูกค้าปลายทางไม่สำเร็จ: ${endCustomerError}`);
     if (saved.kind === "out" && ["owner","founder"].includes(currentRole) && savedRequestId) showDispatchSuccess(savedRequestId, "เบิกสินค้าและตัดยอดเรียบร้อยแล้ว");
   };
 
   function openRequestEdit(id) {
     const r=dispatchRequests.find(x=>x.id===id); if(!r || r.status!=="pending" || r.requester_id!==session?.user.id) return;
     openEntryForm("out"); $("dEntry").dataset.requestId=id; $("eTitle").textContent="แก้ไขคำขอเบิก"; $("eSave").textContent="ตรวจสอบรายการ"; $("eMore").open=true;
-    $("eDate").value=String(r.document_date).slice(0,10); $("eDeliveryDate").value=String(r.delivery_date||r.document_date).slice(0,10); $("eCust").value=r.customer||""; checkCustomerField("eCust","eCust"); $("dEntry").dataset.legacyDocNo=r.doc_no||""; $("eInv").value=""; $("eDept").value=r.dept||""; $("eSale").value=r.sale||""; $("eNote").value=r.note||""; $("eLines").innerHTML="";
+    $("eDate").value=String(r.document_date).slice(0,10); $("eDeliveryDate").value=String(r.delivery_date||r.document_date).slice(0,10); $("eCust").value=r.customer||""; $("eEndCust").value=r.end_customer||""; checkCustomerField("eCust","eCust"); $("dEntry").dataset.legacyDocNo=r.doc_no||""; $("eInv").value=""; $("eDept").value=r.dept||""; $("eSale").value=r.sale||""; $("eNote").value=r.note||""; $("eLines").innerHTML="";
     requestLines(id).forEach(l=>{const line=addLine(l.item_id); line.querySelector(".qtyin").value=l.requested_qty; line.querySelector(".purpose").value=l.purpose||"sale"; line.querySelector(".return-required").checked=!!l.return_required; line.querySelector(".line-note").value=l.line_note||""; updateLineInfo(line);});
   }
 

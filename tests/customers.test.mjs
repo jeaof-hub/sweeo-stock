@@ -48,3 +48,30 @@ test("forms use the list and require confirmation for a new customer", () => {
   assert.match(app, /!\$\("invCustomer"\)\.disabled&&!checkCustomerField\("invCustomer","invCust",true\)/);
   assert.match(app, /customerRows\.error \? \[\]/, "app keeps working before the migration is applied");
 });
+
+const m36 = await readFile(new URL("../supabase/36_dispatch_end_customer.sql", import.meta.url), "utf8");
+const m36mirror = await readFile(new URL("../supabase/migrations/20261211110000_dispatch_end_customer.sql", import.meta.url), "utf8");
+const deliveryNote = await readFile(new URL("../delivery-note.js", import.meta.url), "utf8");
+test("end customer migration mirror is exact", () => assert.equal(m36mirror, m36));
+test("end customer is only for flagged customers and kept off the SWEEO customer list", () => {
+  assert.match(m36, /has_end_customer = true where public\.customer_key\(name\) = public\.customer_key\('Pine Field Co\.,Ltd\.'\)/);
+  assert.match(m36, /not public\.customer_has_end_customer\(new\.customer\) then\s+new\.end_customer := ''/);
+  assert.match(m36, /values \(clean, 'end_customer'/);
+  assert.match(m36, /r\.requester_id = auth\.uid\(\) and r\.status = 'pending'/);
+  assert.match(m36, /has_role\(array\['founder','owner','admin'\]\) and r\.status in \('pending','approved'\)/);
+  assert.match(m36, /expected 5 Pine Field notes/);
+  assert.doesNotMatch(m36, /insert into public\.dispatch_requests/, "smoke test must not consume a TD number");
+});
+test("end customer helpers", () => {
+  const rows = [{ id: "p", name: "Pine Field Co.,Ltd.", kind: "customer", has_end_customer: true }, { id: "e", name: "Pinthong", kind: "end_customer" }, { id: "t", name: "TripleP", kind: "customer" }];
+  const i = C.index(rows, []);
+  assert.equal(C.hasEndCustomer(i, " pine field co.,ltd. "), true);
+  assert.equal(C.hasEndCustomer(i, "TripleP"), false);
+  assert.deepEqual(C.pickList(rows), ["Pine Field Co.,Ltd.", "TripleP"]);
+  assert.deepEqual(C.endPickList(rows), ["Pinthong"]);
+});
+test("delivery note prints the end customer under the customer in all languages", () => {
+  assert.equal((deliveryNote.match(/endCustomer:"/g) || []).length, 3);
+  assert.match(deliveryNote, /request\.end_customer\?`<br><small class="end-customer">\$\{label\.endCustomer\}: \$\{esc\(request\.end_customer\)\}<\/small>`:""/);
+  assert.match(app, /set_dispatch_end_customer/);
+});

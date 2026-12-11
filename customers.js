@@ -18,9 +18,14 @@
     if (!hit) return { status: "new", name };
     return { status: hit.name === name ? "exact" : "alias", name: hit.name, customer: hit };
   }
+  const byName = (a, b) => a.localeCompare(b, "th", { sensitivity: "base" });
   function pickList(customers) {
-    return (customers || []).filter(c => c.active !== false && c.kind !== "internal").map(c => c.name)
-      .sort((a, b) => a.localeCompare(b, "th", { sensitivity: "base" }));
+    return (customers || []).filter(c => c.active !== false && (c.kind || "customer") === "customer").map(c => c.name).sort(byName);
   }
-  root.SWEEO_CUSTOMERS = { key, clean, index, resolve, pickList };
+  // End customers (e.g. Pine Field's buyers) are kept apart from SWEEO's own customer list.
+  function endPickList(customers) {
+    return (customers || []).filter(c => c.active !== false && c.kind === "end_customer").map(c => c.name).sort(byName);
+  }
+  function hasEndCustomer(byKey, typed) { return !!byKey.get(key(typed))?.has_end_customer; }
+  root.SWEEO_CUSTOMERS = { key, clean, index, resolve, pickList, endPickList, hasEndCustomer };
 })(typeof window === "undefined" ? globalThis : window);

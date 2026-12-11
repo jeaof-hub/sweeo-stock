@@ -140,7 +140,7 @@
     items = new Map(rows.map(r => [r.id, r])); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; moreStockChanges = false;
   }
   async function loadMember(signal) {
-    const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions, customerRows, aliasRows, costRows] = await Promise.all([
+    const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions, customerRows, aliasRows, costRows, demandRows] = await Promise.all([
       fetchAll(() => sb.from("items").select("*").eq("active", true).order("id"), signal),
       fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,dispatch_request_line_id").is("deleted_at", null).order("id"), signal),
       canManageStock() ? fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,deleted_at,deleted_by").not("deleted_at", "is", null).order("deleted_at", { ascending: false }), signal) : Promise.resolve([]),
@@ -156,9 +156,16 @@
       canManageStock() ? withSignal(sb.from("dispatch_line_additions").select("*").order("requested_at", { ascending: false }), signal) : Promise.resolve({ data: [] }),
       withSignal(sb.from("customers").select("*").order("name"), signal),
       withSignal(sb.from("customer_aliases").select("alias_key,alias,customer_id"), signal),
-      priceView.canSeePrices(currentRole) ? withSignal(sb.from("item_costs").select("item_id,unit_cost,as_of,note"), signal) : Promise.resolve({ data: [] })
+      priceView.canSeePrices(currentRole) ? withSignal(sb.from("item_costs").select("item_id,unit_cost,as_of,note"), signal) : Promise.resolve({ data: [] }),
+      withSignal(sb.from("item_demand").select("*"), signal)
     ]);
     items = new Map(its.map(r => [r.id, r]));
+    // Computed demand (migration 38) replaces the hand-set average and ROP; hand-set values stay as the fallback.
+    if (!demandRows.error) for (const d of demandRows.data || []) {
+      const it = items.get(d.item_id); if (!it) continue;
+      it.manual_avg_month = it.avg_month; it.manual_rop = it.rop; it.demand = d;
+      it.avg_month = Number(d.avg_month); it.rop = Number(d.rop);
+    }
     entries = mvs.map(m => ({ ...m, qty: Number(m.qty), date: m.date ? String(m.date).slice(0, 10) : null }));
     deletedEntries = audit.map(m => ({ ...m, qty: Number(m.qty), date: m.date ? String(m.date).slice(0, 10) : null }));
     if (changes.error) throw changes.error;
@@ -740,6 +747,11 @@
   /* ---------- stock value at cost (founder/owner only; enforced by RLS) ---------- */
   const baht = n => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
   const baht2 = n => Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  function demandNote(it) {
+    if (!it.demand) return it.avg_month != null ? ` <small class="muted">(ตั้งเอง)</small>` : "";
+    const d = it.demand, undated = Number(d.undated_qty) > 0 ? " รวมรายการที่ไม่มีวันที่" : "";
+    return ` <small class="muted">(คำนวณจาก ${fmt(d.months)} เดือนล่าสุด${undated}; จุดสั่งผลิต = ขายเฉลี่ย × 2 เดือน + ค่าเผื่อ)</small>`;
+  }
   function itemCostLine(id, bal) {
     const cost = priceView.canSeePrices(currentRole) && itemCosts.find(x => x.item_id === id);
     if (!cost) return "";
@@ -1160,7 +1172,7 @@
     let h = `<div class="flow"><div><small>ยอดยกมา</small><b>${fmt(Number(it.opening))}</b></div><div><small>รับเข้า</small><b>${fmt(c.inQ)}</b></div><div><small>ส่งออก</small><b>${fmt(c.out)}</b></div><div class="bal"><small>คงเหลือ</small><b class="${c.bal < 0 ? "neg" : ""}">${fmt(c.bal)}</b></div></div>
       ${canRecord() || canManageStock() ? `<div class="btnrow">${canDispatch() ? `<button class="btn primary sm" type="button" data-act="out">${["warehouse","admin"].includes(currentRole) ? "ส่งคำขอเบิกรายการนี้" : "เบิกรายการนี้"}</button>` : ""}${canReceive() ? '<button class="btn sm" type="button" data-act="in">รับเข้า</button>' : ""}${canManageStock() ? '<button class="btn sm" type="button" data-act="count">ปรับยอดตามการนับ</button><button class="btn sm" type="button" data-act="edit">แก้ไขข้อมูลสินค้า</button>' : ""}</div>` : ""}
       <dl class="meta"><dt>รหัสสินค้า</dt><dd>${esc(it.code || "–")}</dd><dt>ประเภท</dt><dd>${esc(it.type)}</dd><dt>แผนก</dt><dd>${esc(it.dept)}</dd><dt>ที่เก็บ</dt><dd>${esc(it.loc || "–")}</dd>
-      ${it.avg_month != null ? `<dt>ขายเฉลี่ยต่อเดือน</dt><dd>${fmt(avg)} ชิ้น</dd>` : ""}${rop ? `<dt>จุดสั่งผลิต</dt><dd>${fmt(rop)} ชิ้น${c.status ? " (" + statusLabel[c.status] + ")" : ""}</dd>` : ""}
+      ${it.avg_month != null ? `<dt>ขายเฉลี่ยต่อเดือน</dt><dd>${fmt(avg)} ชิ้น${demandNote(it)}</dd>` : ""}${rop ? `<dt>จุดสั่งผลิต</dt><dd>${fmt(rop)} ชิ้น${c.status ? " (" + statusLabel[c.status] + ")" : ""}</dd>` : ""}
       ${cover !== null ? `<dt>พอขายอีกประมาณ</dt><dd>${fmt(cover)} เดือน</dd>` : ""}${itemCostLine(id, c.bal)}<dt>หมายเหตุ</dt><dd>${esc(it.remark || "–")}</dd></dl><h3>ประวัติรับเข้า/ส่งออก</h3>`;
     if (!hist.length) h += `<p class="note">ยังไม่มีรายการรับเข้าหรือส่งออกของสินค้านี้</p>`;
     else {
@@ -1695,7 +1707,7 @@
     $("edSub").textContent = id ? itemName(it) : "สินค้าที่ยังไม่มีในรายการ";
     $("xCode").value = it.code || ""; $("xModel").value = it.model || ""; $("xSpec").value = it.spec || "";
     $("xType").value = it.type || ""; $("xDept").value = it.dept || ""; $("xLoc").value = it.loc || "";
-    $("xOpen").value = it.opening ?? 0; $("xAvg").value = it.avg_month ?? ""; $("xRop").value = it.rop ?? ""; $("xRemark").value = it.remark || "";
+    $("xOpen").value = it.opening ?? 0; $("xAvg").value = (it.demand ? it.manual_avg_month : it.avg_month) ?? ""; $("xRop").value = (it.demand ? it.manual_rop : it.rop) ?? ""; $("xDemandNote").hidden = !it.demand; $("xDemandNote").textContent = it.demand ? `ระบบคำนวณจากประวัติส่งออกให้แล้ว: ขายเฉลี่ย ${fmt(Number(it.demand.avg_month))} ชิ้น/เดือน · จุดสั่งผลิต ${fmt(Number(it.demand.rop))} ชิ้น — ค่าที่กรอกด้านล่างใช้เฉพาะเมื่อยังไม่มีประวัติ` : ""; $("xRemark").value = it.remark || "";
     $("xOpen").disabled = !!id;
     $("xHint").textContent = id ? "ยอดยกมาแก้ไม่ได้ ถ้าคงเหลือไม่ตรง ให้ใช้ปรับยอดตามการนับ ซึ่งจะเก็บประวัติไว้" : "สินค้าใหม่ส่วนใหญ่ให้ยอดยกมาเป็น 0 แล้วบันทึกรับเข้าตามจริง";
     $("xMsg").textContent = ""; openDlg($("dEdit"));

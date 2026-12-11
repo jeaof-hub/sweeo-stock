@@ -13,8 +13,8 @@ const items = [
 ];
 const costs = [{item_id:'i-a',unit_cost:10,as_of:'2026-08-31',note:''},{item_id:'i-b',unit_cost:100,as_of:'2026-08-31',note:''}];
 const mock = (role, mode) => `window.supabase={createClient(){
- const tables={items:${JSON.stringify(items)},movements:[],stock_audit:[],dispatch_requests:[],dispatch_request_lines:[],dispatch_line_additions:[],invoices:[],customers:[],customer_aliases:[],item_costs:${mode==='costs'?JSON.stringify(costs):'[]'}};
- function query(data,error=null){const q={then(a,b){return Promise.resolve({data:error?null:data,error}).then(a,b)}};for(const k of ['select','eq','is','not','order','range','limit','abortSignal','lt','in'])q[k]=()=>q;return q;}
+ const tables={items:${JSON.stringify(items)},movements:[],stock_audit:[],dispatch_requests:[],dispatch_request_lines:[],dispatch_line_additions:[],invoices:[],customers:[],customer_aliases:[],item_costs:${['costs','demand'].includes(mode)?JSON.stringify(costs):'[]'},item_demand:${mode==='demand'?'[{item_id:\'i-a\',avg_month:400,sd_month:10,rop:900,months:11,dated_qty:3000,undated_qty:1400,window_start:\'2026-01-01\',window_end:\'2026-11-30\'}]':'[]'}};
+ function query(data,error=null){const q={then(a,b){return Promise.resolve({data:error?null:JSON.parse(JSON.stringify(data)),error}).then(a,b)}};for(const k of ['select','eq','is','not','order','range','limit','abortSignal','lt','in'])q[k]=()=>q;return q;}
  return {
   rpc(name){const data=name==='my_role'?'${role}':name==='my_username'?'${role}':name==='staff_display_names'?[]:name==='dashboard_summary'?{}:[];return query(data)},
   from(name){if(name==='item_costs'&&'${mode}'==='missing')return query(null,{code:'42P01',message:'missing'});if(name==='item_costs'&&!['founder','owner'].includes('${role}'))throw new Error('non-owner must not request costs');return query(tables[name]||[])},
@@ -68,6 +68,21 @@ async function open(browser, role, mode='costs') {
    const {page,errors} = await open(browser, 'founder', 'missing');
    await page.click('#tabValue');
    assert.match(await page.locator('#valueList').innerText(), /ยังไม่มีข้อมูลต้นทุน/);
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
+  // 4. Computed demand replaces the hand-set average/ROP; the editor still shows the hand-set values.
+  {
+   const {page,errors} = await open(browser, 'owner', 'demand');
+   await page.click('[data-id="i-a"]');
+   await page.waitForSelector('#dItem[open]');
+   const body = await page.locator('#iBody').innerText();
+   assert.match(body, /ขายเฉลี่ยต่อเดือน\s*400 ชิ้น \(คำนวณจาก 11 เดือนล่าสุด รวมรายการที่ไม่มีวันที่/);
+   assert.match(body, /จุดสั่งผลิต\s*900 ชิ้น/);
+   await page.locator('#dItem [data-act="edit"]').first().click(); await page.waitForSelector('#dEdit[open]');
+   {
+     assert.equal(await page.locator('#xAvg').inputValue(), '10'); assert.equal(await page.locator('#xRop').inputValue(), '1');
+     assert.match(await page.locator('#xDemandNote').innerText(), /ขายเฉลี่ย 400/); }
    assert.deepEqual(errors, []);
    await page.close();
   }

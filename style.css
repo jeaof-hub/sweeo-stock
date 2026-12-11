@@ -406,3 +406,7 @@ body.delivery-note-open{overflow:hidden}
   .price-cell{background:none!important;padding:0;text-align:right;font-size:.92rem}.price-cell small{display:none}
   .price-cell.tp{color:var(--brand-text)}.price-cell.pj{color:var(--green)}
 }
+/* customer master list hints */
+.f .customer-hint{font-size:.8rem;color:var(--muted)}
+.f .customer-new{display:flex;flex-direction:row;align-items:flex-start;gap:8px;padding:8px 10px;border-radius:10px;background:var(--amber-soft);border:1px solid var(--amber);color:var(--ink);font-size:.84rem}
+.f .customer-new input{width:auto;margin-top:2px;flex:none}

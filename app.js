@@ -34,6 +34,8 @@
   let stockChanges = [];           // founder / owner change log
   let dispatchRequests = [], dispatchLines = [], dispatchAdditions = [], pendingByItem = new Map();
   let invoices = [];
+  let customerList = [], customerIndex = new Map();   // customer master list (canonical names + aliases)
+  const CUST = window.SWEEO_CUSTOMERS;
   let dashboard = null;
   let priceRows = null, priceCategory = "", priceLoading = false;
   const priceView = window.SWEEO_PRICE_LIST;
@@ -136,7 +138,7 @@
     items = new Map(rows.map(r => [r.id, r])); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; moreStockChanges = false;
   }
   async function loadMember(signal) {
-    const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions] = await Promise.all([
+    const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions, customerRows, aliasRows] = await Promise.all([
       fetchAll(() => sb.from("items").select("*").eq("active", true).order("id"), signal),
       fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,dispatch_request_line_id").is("deleted_at", null).order("id"), signal),
       canManageStock() ? fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,deleted_at,deleted_by").not("deleted_at", "is", null).order("deleted_at", { ascending: false }), signal) : Promise.resolve([]),
@@ -149,7 +151,9 @@
         ? fetchAll(() => sb.from("invoices").select("*").order("inv_date", { ascending: false }), signal)
         : Promise.resolve([]),
       withSignal(sb.rpc("dashboard_summary"), signal),
-      canManageStock() ? withSignal(sb.from("dispatch_line_additions").select("*").order("requested_at", { ascending: false }), signal) : Promise.resolve({ data: [] })
+      canManageStock() ? withSignal(sb.from("dispatch_line_additions").select("*").order("requested_at", { ascending: false }), signal) : Promise.resolve({ data: [] }),
+      withSignal(sb.from("customers").select("id,name,kind,active").order("name"), signal),
+      withSignal(sb.from("customer_aliases").select("alias_key,alias,customer_id"), signal)
     ]);
     items = new Map(its.map(r => [r.id, r]));
     entries = mvs.map(m => ({ ...m, qty: Number(m.qty), date: m.date ? String(m.date).slice(0, 10) : null }));
@@ -166,6 +170,9 @@
     if (dashboardResult.error) throw dashboardResult.error;
     dashboard = dashboardResult.data || null;
     pendingByItem = new Map((pendingTotals.data || []).map(r => [r.item_id, Number(r.pending_qty)]));
+    // Before migration 35 the tables do not exist: fall back to free text without warnings.
+    customerList = customerRows.error ? [] : (customerRows.data || []);
+    customerIndex = customerRows.error ? new Map() : CUST.index(customerList, aliasRows.error ? [] : aliasRows.data);
   }
   const reloadCoordinator = window.SWEEO_REALTIME_LIFECYCLE.createReloadCoordinator({
     timeoutMs: 20000,
@@ -968,16 +975,16 @@
     $("noInvoiceList").innerHTML = noInvoice.length ? `<div class="requests">${noInvoice.map(l=>`<article class="request-card"><div class="request-head"><div><b>${esc(itemName(items.get(l.item_id)))}</b><small>${esc(invoiceRequest(l)?.delivery_note_no || "–")} · ${fmt(l.approved_qty || l.requested_qty)} ชิ้น</small><small>${esc(l.no_invoice_reason)}</small></div><button class="btn sm" data-clear-no-invoice="${esc(l.id)}">เปลี่ยนเป็นรอ INV</button></div></article>`).join("")}</div>` : '<div class="state"><h2>ไม่มีรายการ</h2></div>';
   }
   function renderInvoicePicker() {
-    const customer = $("invCustomer").value.trim().toLowerCase(), requestOnly = $("dInvoice").dataset.requestId, allCustomers = $("invAllCustomers").checked;
+    const customer = customerKey($("invCustomer").value), requestOnly = $("dInvoice").dataset.requestId, allCustomers = $("invAllCustomers").checked;
     $("invAllCustomersRow").hidden = !!requestOnly;
-    const available = unresolvedInvoiceLines().filter(l => { const r=invoiceRequest(l); return requestOnly ? r.id===requestOnly : (allCustomers || !customer || String(r.customer||"").toLowerCase()===customer); });
+    const available = unresolvedInvoiceLines().filter(l => { const r=invoiceRequest(l); return requestOnly ? r.id===requestOnly : (allCustomers || !customer || customerKey(r.customer)===customer); });
     const groups = new Map(); available.forEach(l=>{const r=invoiceRequest(l);if(!groups.has(r.id))groups.set(r.id,{request:r,lines:[]});groups.get(r.id).lines.push(l);});
     $("invoicePicker").innerHTML = groups.size ? [...groups.values()].map(g=>`<fieldset class="invoice-group"><legend>${esc(g.request.delivery_note_no)} · ${esc(g.request.customer || "ไม่ระบุลูกค้า")}</legend>${g.lines.map(l=>`<label><input type="checkbox" value="${esc(l.id)}" data-customer="${esc(g.request.customer||"")}"> <span>${esc(itemName(items.get(l.item_id)))} · ${fmt(l.approved_qty || l.requested_qty)} ชิ้น</span></label>`).join("")}</fieldset>`).join("") : '<p class="note">ไม่มีรายการที่ยังไม่ผูก INV ของลูกค้านี้</p>';
     updateInvoiceCustomerWarning();
   }
   function updateInvoiceCustomerWarning() {
-    const customer=$("invCustomer").value.trim().toLowerCase();
-    $("invCustomerWarning").hidden=![...$("invoicePicker").querySelectorAll('input:checked')].some(x=>String(x.dataset.customer).trim().toLowerCase()!==customer);
+    const customer=customerKey($("invCustomer").value);
+    $("invCustomerWarning").hidden=![...$("invoicePicker").querySelectorAll('input:checked')].some(x=>customerKey(x.dataset.customer)!==customer);
   }
   // One ERP invoice may cover several delivery notes: typing an INV number that already exists
   // switches the form to "add these lines to that invoice" instead of creating a duplicate.
@@ -1011,12 +1018,13 @@
     $("dInvoice").dataset.invoiceId=invoiceId||""; $("dInvoice").dataset.requestId=requestId||"";
     $("invTitle").textContent=inv?`แก้ไข ${inv.inv_no}`:"บันทึก INV"; $("invNo").value=inv?.inv_no||""; $("invDate").value=inv?.inv_date?.slice(0,10)||today(); $("invCustomer").value=inv?.customer||request?.customer||""; $("invMsg").textContent="";
     const d=$("dInvoice").dataset; delete d.typedDate; delete d.typedCustomer; $("invAllCustomers").checked=false; updateExistingInvoiceNote();
-    fillDatalist($("invoiceCustomerList"),[...new Set(dispatchRequests.filter(r=>r.status==="approved"&&r.customer).map(r=>r.customer))].sort()); renderInvoicePicker(); openDlg($("dInvoice"));
+    fillDatalist($("invoiceCustomerList"),customerList.length?CUST.pickList(customerList):[...new Set(dispatchRequests.filter(r=>r.status==="approved"&&r.customer).map(r=>r.customer))].sort()); checkCustomerField("invCustomer","invCust"); renderInvoicePicker(); openDlg($("dInvoice"));
   }
   $("newInvoiceBtn").onclick=()=>openInvoiceForm();
   $("invNo").addEventListener("input",updateExistingInvoiceNote); $("invAllCustomers").addEventListener("change",renderInvoicePicker);
+  $("invCustomer").addEventListener("change",()=>{checkCustomerField("invCustomer","invCust");if($("invoicePicker").querySelector('input:checked'))updateInvoiceCustomerWarning();else renderInvoicePicker();});
   $("invCustomer").addEventListener("input",()=>{if($("invoicePicker").querySelector('input:checked'))updateInvoiceCustomerWarning();else renderInvoicePicker();}); $("invoicePicker").addEventListener("change",updateInvoiceCustomerWarning);
-  $("invSave").onclick=async()=>{if(!canManageInvoices())return;const id=$("dInvoice").dataset.invoiceId,lines=[...$("invoicePicker").querySelectorAll('input:checked')].map(x=>x.value);$("invMsg").textContent="";$("invSave").disabled=true;try{let error;if(id){({error}=await sb.rpc("update_invoice",{p_invoice_id:id,p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value}));if(!error&&lines.length)({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:id,p_line_ids:lines}));}else{if(!lines.length)throw new Error("เลือกรายการอย่างน้อยหนึ่งรายการ");const existing=existingInvoiceForNumber();if(existing&&existing.status!=="active")throw new Error(`${existing.inv_no} ถูกยกเลิกไปแล้ว ใช้เลขนี้ซ้ำไม่ได้`);if(existing){({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:existing.id,p_line_ids:lines}));if(!error){$("dInvoice").close();toast(`เพิ่มรายการเข้า ${existing.inv_no} แล้ว`);await reload();setTab("invoices");return;}}else{({error}=await sb.rpc("create_invoice",{p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value,p_line_ids:lines}));if(error?.code==="23505"){await reload();updateExistingInvoiceNote();throw new Error("เลข INV นี้เพิ่งถูกบันทึกจากอีกเครื่อง กด \"เพิ่มเข้า INV เดิม\" อีกครั้งเพื่อเพิ่มรายการเข้าไป");}}}if(error)throw error;$("dInvoice").close();toast("บันทึก INV แล้ว");await reload();setTab("invoices");}catch(error){$("invMsg").textContent=dbErr(error);}finally{$("invSave").disabled=false;}};
+  $("invSave").onclick=async()=>{if(!canManageInvoices())return;const id=$("dInvoice").dataset.invoiceId,lines=[...$("invoicePicker").querySelectorAll('input:checked')].map(x=>x.value);$("invMsg").textContent="";if(!$("invCustomer").disabled&&!checkCustomerField("invCustomer","invCust",true)){$("invMsg").textContent=newCustomerMessage;return;}$("invSave").disabled=true;try{let error;if(id){({error}=await sb.rpc("update_invoice",{p_invoice_id:id,p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value}));if(!error&&lines.length)({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:id,p_line_ids:lines}));}else{if(!lines.length)throw new Error("เลือกรายการอย่างน้อยหนึ่งรายการ");const existing=existingInvoiceForNumber();if(existing&&existing.status!=="active")throw new Error(`${existing.inv_no} ถูกยกเลิกไปแล้ว ใช้เลขนี้ซ้ำไม่ได้`);if(existing){({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:existing.id,p_line_ids:lines}));if(!error){$("dInvoice").close();toast(`เพิ่มรายการเข้า ${existing.inv_no} แล้ว`);await reload();setTab("invoices");return;}}else{({error}=await sb.rpc("create_invoice",{p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value,p_line_ids:lines}));if(error?.code==="23505"){await reload();updateExistingInvoiceNote();throw new Error("เลข INV นี้เพิ่งถูกบันทึกจากอีกเครื่อง กด \"เพิ่มเข้า INV เดิม\" อีกครั้งเพื่อเพิ่มรายการเข้าไป");}}}if(error)throw error;$("dInvoice").close();toast("บันทึก INV แล้ว");await reload();setTab("invoices");}catch(error){$("invMsg").textContent=dbErr(error);}finally{$("invSave").disabled=false;}};
   $("viewInvoices").addEventListener("click",async e=>{const print=e.target.closest("[data-print-request]"),newBtn=e.target.closest("[data-new-invoice-request]"),edit=e.target.closest("[data-edit-invoice]"),detach=e.target.closest("[data-detach-invoice]"),cancel=e.target.closest("[data-cancel-invoice]"),noInv=e.target.closest("[data-no-invoice]"),clearNoInv=e.target.closest("[data-clear-no-invoice]");if(print)return openDeliveryNote(print.dataset.printRequest);if(newBtn)return openInvoiceForm(null,newBtn.dataset.newInvoiceRequest);if(edit)return openInvoiceForm(edit.dataset.editInvoice);try{if(detach){if(!confirm(t("ถอดรายการนี้ออกจาก INV?")))return;const{error}=await sb.rpc("detach_invoice_line",{p_line_id:detach.dataset.detachInvoice});if(error)throw error;}else if(cancel){if(!confirm(t("ยกเลิก INV และคืนทุกรายการเป็นรอ INV?")))return;const{error}=await sb.rpc("cancel_invoice",{p_invoice_id:cancel.dataset.cancelInvoice});if(error)throw error;}else if(noInv){const reason=prompt(t("เหตุผลที่ไม่ต้องเปิด INV"));if(reason===null)return;const{error}=await sb.rpc("mark_line_no_invoice",{p_line_id:noInv.dataset.noInvoice,p_reason:reason});if(error)throw error;}else if(clearNoInv){if(!confirm(t("เปลี่ยนรายการนี้กลับเป็นรอ INV?")))return;const{error}=await sb.rpc("clear_line_no_invoice",{p_line_id:clearNoInv.dataset.clearNoInvoice});if(error)throw error;}else return;await reload();renderInvoices();}catch(error){toast(dbErr(error));}});
 
   function renderAudit() {
@@ -1064,7 +1072,7 @@
       fillDatalist($("itemDeptList"), [...new Set(its.map(i => i.dept))].sort());
       const sorted = [...entries].sort(newerFirst);
       const recent = a => [...new Set(a.filter(Boolean))].slice(0, 80);
-      fillDatalist($("custList"), recent(sorted.map(e => e.customer)));
+      fillDatalist($("custList"), customerList.length ? CUST.pickList(customerList) : recent(sorted.map(e => e.customer)));
       fillDatalist($("deptList"), [...new Set(entries.map(e => e.dept).filter(Boolean))].sort());
       fillDatalist($("saleList"), recent(sorted.map(e => e.sale)));
     }
@@ -1399,6 +1407,29 @@
     line.querySelector(".qtyin").addEventListener("input", () => updateLineInfo(line));
     line.querySelector("[data-rm]").addEventListener("click", () => { line.remove(); if (!$("eLines").children.length) addLine(); });
   }
+  /* ---------- customer master list ---------- */
+  const newCustomerMessage = "ชื่อลูกค้านี้ยังไม่มีในรายชื่อ ตรวจตัวสะกด หรือติ๊กยืนยันเพื่อเพิ่มเป็นลูกค้าใหม่";
+  const customerKey = value => { const r = CUST.resolve(customerIndex, value); return CUST.key(r.name); };
+  // Snaps a known spelling to the canonical name and asks for confirmation before a brand-new name is used.
+  // Returns false only when the name is new and not yet confirmed (and `enforce` is set by the caller on save).
+  function checkCustomerField(inputId, prefix, enforce = false) {
+    const input = $(inputId), hint = $(prefix + "Hint"), row = $(prefix + "NewRow"), box = $(prefix + "New");
+    const isStockIn = inputId === "eCust" && formKind === "in";
+    const r = customerIndex.size && !isStockIn ? CUST.resolve(customerIndex, input.value) : { status: "skip" };
+    if (r.status === "alias" || r.status === "exact") {
+      if (input.value !== r.name) { hint.textContent = `ใช้ชื่อในรายชื่อลูกค้า: ${r.name}`; hint.hidden = false; input.value = r.name; }
+      else if (r.status === "exact") hint.hidden = true;
+      row.hidden = true; box.checked = false; delete row.dataset.name; return true;
+    }
+    hint.hidden = true;
+    if (r.status !== "new") { row.hidden = true; box.checked = false; delete row.dataset.name; return true; }
+    if (row.dataset.name !== r.name) { box.checked = false; row.dataset.name = r.name; }
+    $(prefix + "NewText").textContent = `"${r.name}" ยังไม่มีในรายชื่อลูกค้า ติ๊กเพื่อยืนยันว่าเป็นลูกค้าใหม่`;
+    row.hidden = false;
+    return !enforce || box.checked;
+  }
+  $("eCust").addEventListener("change", () => checkCustomerField("eCust", "eCust"));
+  $("eCust").addEventListener("input", () => { $("eCustHint").hidden = true; });
   function openEntryForm(kind, itemId) {
     if ((kind === "out" && !canDispatch()) || (kind === "in" && !canReceive())) return;
     formKind = kind;
@@ -1409,7 +1440,7 @@
     $("eCustL").textContent = kind === "out" ? "ลูกค้า" : "รับจาก / แหล่งที่มา";
     $("eDocField").hidden = kind === "out"; $("eInvL").textContent = "เลขที่เอกสารรับเข้า"; $("dEntry").dataset.legacyDocNo = "";
     $("eDate").value = today(); $("eDeliveryDate").value = today(); $("eInv").value = ""; $("eNote").value = ""; $("eDept").value = ""; $("eMsg").textContent = "";
-    $("eCust").value = kind === "in" ? "STOCK IN" : "";
+    $("eCust").value = kind === "in" ? "STOCK IN" : ""; checkCustomerField("eCust", "eCust");
     $("eSave").textContent = "ตรวจสอบรายการ"; $("scanProduct").textContent = "สแกนรหัสสินค้า"; $("eMore").open = false;
     $("eLines").innerHTML = ""; addLine(itemId);
     openDlg($("dEntry"));
@@ -1436,6 +1467,8 @@
         sale: $("eSale").value.trim(), note: $("eNote").value.trim(), source: "app", created_by: session.user.id });
     }
     if (!rows.length) { msg.textContent = "เพิ่มสินค้าอย่างน้อยหนึ่งรายการ"; return null; }
+    if (formKind === "out" && !checkCustomerField("eCust", "eCust", true)) { msg.textContent = newCustomerMessage; $("eMore").open = true; $("eCustNew").focus(); return null; }
+    if (formKind === "out") rows.forEach(r => { r.customer = $("eCust").value.trim(); });
     if (formKind === "out") {
       // The same product may appear twice only with different purposes (e.g. sold + free gift).
       const seen = new Set();
@@ -1472,7 +1505,7 @@
   function openRequestEdit(id) {
     const r=dispatchRequests.find(x=>x.id===id); if(!r || r.status!=="pending" || r.requester_id!==session?.user.id) return;
     openEntryForm("out"); $("dEntry").dataset.requestId=id; $("eTitle").textContent="แก้ไขคำขอเบิก"; $("eSave").textContent="ตรวจสอบรายการ"; $("eMore").open=true;
-    $("eDate").value=String(r.document_date).slice(0,10); $("eDeliveryDate").value=String(r.delivery_date||r.document_date).slice(0,10); $("eCust").value=r.customer||""; $("dEntry").dataset.legacyDocNo=r.doc_no||""; $("eInv").value=""; $("eDept").value=r.dept||""; $("eSale").value=r.sale||""; $("eNote").value=r.note||""; $("eLines").innerHTML="";
+    $("eDate").value=String(r.document_date).slice(0,10); $("eDeliveryDate").value=String(r.delivery_date||r.document_date).slice(0,10); $("eCust").value=r.customer||""; checkCustomerField("eCust","eCust"); $("dEntry").dataset.legacyDocNo=r.doc_no||""; $("eInv").value=""; $("eDept").value=r.dept||""; $("eSale").value=r.sale||""; $("eNote").value=r.note||""; $("eLines").innerHTML="";
     requestLines(id).forEach(l=>{const line=addLine(l.item_id); line.querySelector(".qtyin").value=l.requested_qty; line.querySelector(".purpose").value=l.purpose||"sale"; line.querySelector(".return-required").checked=!!l.return_required; line.querySelector(".line-note").value=l.line_note||""; updateLineInfo(line);});
   }
 

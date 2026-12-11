@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=price-list-1">
+<link rel="stylesheet" href="style.css?v=customers-1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
@@ -265,7 +265,7 @@
       <div class="f"><label for="eDate">วันที่</label><input type="date" id="eDate" required></div>
       <div class="f"><label for="eDeliveryDate">วันที่ส่งของ</label><input type="date" id="eDeliveryDate" required></div>
       <div class="f" id="eDocField"><label for="eInv" id="eInvL">เลขที่เอกสารรับเข้า</label><input id="eInv" autocomplete="off"></div>
-      <div class="f full"><label for="eCust" id="eCustL">ลูกค้า</label><input id="eCust" list="custList" autocomplete="off"></div>
+      <div class="f full"><label for="eCust" id="eCustL">ลูกค้า</label><input id="eCust" list="custList" autocomplete="off"><small class="customer-hint" id="eCustHint" hidden></small><label class="return-check customer-new" id="eCustNewRow" hidden><input id="eCustNew" type="checkbox"> <span id="eCustNewText"></span></label></div>
       <div class="f"><label for="eDept">แผนก / ประเภทงาน</label><input id="eDept" list="deptList" autocomplete="off"></div>
       <div class="f"><label for="eSale">เซลส์</label><input id="eSale" list="saleList" autocomplete="off"></div>
       <div class="f full"><label for="eNote">หมายเหตุ</label><input id="eNote" autocomplete="off"></div>
@@ -281,7 +281,7 @@
     <div class="grid">
       <div class="f"><label for="invNo">เลขที่ INV</label><input id="invNo" autocomplete="off" maxlength="150"></div>
       <div class="f"><label for="invDate">วันที่ INV</label><input id="invDate" type="date"></div>
-      <div class="f full"><label for="invCustomer">ลูกค้า</label><input id="invCustomer" list="invoiceCustomerList" autocomplete="off"></div>
+      <div class="f full"><label for="invCustomer">ลูกค้า</label><input id="invCustomer" list="invoiceCustomerList" autocomplete="off"><small class="customer-hint" id="invCustHint" hidden></small><label class="return-check customer-new" id="invCustNewRow" hidden><input id="invCustNew" type="checkbox"> <span id="invCustNewText"></span></label></div>
     </div>
     <p class="banner" id="invExistingNote" hidden></p>
     <p class="banner" id="invCustomerWarning" hidden>ลูกค้าใน INV ต่างจากใบส่งของที่เลือก กรุณาตรวจสอบก่อนบันทึก</p>
@@ -400,6 +400,7 @@
 <script src="manual.js?v=1"></script>
 <script src="dispatch-view.js?v=void-line-1"></script>
 <script src="price-list.js?v=1"></script>
-<script src="app.js?v=item-purpose-1"></script>
+<script src="customers.js?v=1"></script>
+<script src="app.js?v=customers-1"></script>
 </body>
 </html>

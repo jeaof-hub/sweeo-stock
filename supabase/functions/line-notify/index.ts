@@ -50,7 +50,7 @@ async function sendRevision(id: string, job: Record<string, any>) {
   ]);
   const message = buildRevisionFlex({
     kind: job.kind, lang: staff.preferred_language, request: requestRow, itemName: item?.model || item?.spec || item?.code || itemId,
-    requesterName: requester?.name || "–", fromQty, toQty, purpose, reason, siteUrl,
+    requesterName: requester?.name || "–", fromQty, toQty, purpose, reason, siteUrl, refId: job.ref_id,
   });
   const response = await lineRequest("/v2/bot/message/push", accessToken!, { to: link.line_user_id, messages: [message] });
   return finishPush(id, response);

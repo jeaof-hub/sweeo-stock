@@ -427,3 +427,10 @@ body.delivery-note-open{overflow:hidden}
 .value-missing{margin:14px 2px}.value-missing summary{cursor:pointer;color:var(--muted);font-size:.88rem}
 .value-miss{padding:4px 0;border-bottom:1px solid var(--line);font-size:.86rem}.value-miss small{color:var(--muted)}
 @media (max-width:640px){.value-row{grid-template-columns:repeat(2,minmax(0,1fr))}.value-name{grid-column:1/-1}.value-cell{text-align:left}}
+/* returns against a delivery note */
+.request-lines small.return-detail{color:var(--muted)}
+.request-lines small.return-due{color:var(--amber);font-weight:600}
+.return-lines{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.return-line{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.return-line span{display:flex;flex-direction:column;min-width:0}.return-line small{color:var(--muted);font-size:.78rem}
+.return-line input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);text-align:right;width:100%}

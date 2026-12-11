@@ -1,6 +1,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { confirmationFlex, dispatchSummaryFlex, json, leaveLine, myRequestsFlex, pendingRequestsFlex, postbackData, quickReplyMessage, replyLine, textMessage, verifyLineSignature } from "../_shared/line.ts";
 import { matchLineProducts, type LineProduct } from "../_shared/product-match.ts";
+import { buildRevisionFlex, revisionPostback } from "../_shared/revision.ts";
 
 const projectUrl = Deno.env.get("SUPABASE_URL");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -201,6 +202,92 @@ async function handleDispatchPostback(event: Record<string, any>, lineUserId: st
   return replySafely(event.replyToken, textMessage("ปุ่มนี้ใช้ไม่ได้ในขั้นตอนปัจจุบัน"));
 }
 
+/* ---------- revisions (quantity change / added product) approved from LINE ---------- */
+type RevisionKind = "qty_change" | "add_line";
+const kindLabel: Record<RevisionKind, string> = { qty_change: "การแก้จำนวน", add_line: "การเพิ่มสินค้า" };
+
+// Only the Thai business messages raised by the approval RPCs reach the chat; anything technical stays in the logs.
+function revisionErrorText(error: { message?: string } | null) {
+  const message = String(error?.message || "");
+  if (/[\u0E00-\u0E7F]/.test(message) && message.length <= 200) return message;
+  console.error("LINE revision review failed", message);
+  return "กรุณาลองในเว็บ";
+}
+
+async function revisionInfo(kind: RevisionKind, refId: string) {
+  if (kind === "qty_change") {
+    const { data } = await admin.from("dispatch_request_lines")
+      .select("id,request_id,item_id,approved_qty,qty_change_status,qty_change_requested_qty,qty_change_requested_by").eq("id", refId).maybeSingle();
+    if (!data) return null;
+    return { requestId: data.request_id, itemId: data.item_id, pending: data.qty_change_status === "pending", requester: data.qty_change_requested_by,
+      summary: `${Number(data.approved_qty).toLocaleString("th-TH")} → ${Number(data.qty_change_requested_qty).toLocaleString("th-TH")} ชิ้น` };
+  }
+  const { data } = await admin.from("dispatch_line_additions").select("id,request_id,item_id,qty,status,requested_by").eq("id", refId).maybeSingle();
+  if (!data) return null;
+  return { requestId: data.request_id, itemId: data.item_id, pending: data.status === "pending", requester: data.requested_by,
+    summary: `เพิ่ม ${Number(data.qty).toLocaleString("th-TH")} ชิ้น` };
+}
+
+async function revisionTitle(info: { requestId: string; itemId: string }) {
+  const [{ data: request }, { data: item }] = await Promise.all([
+    admin.from("dispatch_requests").select("delivery_note_no").eq("id", info.requestId).maybeSingle(),
+    admin.from("items").select("model,code").eq("id", info.itemId).maybeSingle(),
+  ]);
+  return { note: request?.delivery_note_no || "ใบส่งของ", item: item?.model || item?.code || info.itemId };
+}
+
+async function handleRevisionPostback(event: Record<string, any>, lineUserId: string, actor: Record<string, any>, payload: Record<string, unknown>) {
+  const action = String(payload.a || ""), kind: RevisionKind | null = payload.k === "q" ? "qty_change" : payload.k === "a" ? "add_line" : null;
+  const refId = typeof payload.i === "string" ? payload.i : "";
+  if (!kind || !/^[0-9a-f-]{36}$/i.test(refId) || Object.keys(payload).some(key => !["a", "k", "i"].includes(key)))
+    return replySafely(event.replyToken, textMessage("ปุ่มนี้ไม่ถูกต้อง กรุณาเปิดรายการใหม่"));
+  if (!["admin", "owner", "founder"].includes(actor.role)) return replySafely(event.replyToken, textMessage("บัญชีนี้ไม่มีสิทธิ์อนุมัติ"));
+  const info = await revisionInfo(kind, refId);
+  if (!info) return replySafely(event.replyToken, textMessage("ไม่พบรายการนี้"));
+  const title = await revisionTitle(info);
+  if (!info.pending) {
+    await admin.from("line_action_sessions").delete().eq("line_user_id", lineUserId);
+    return replySafely(event.replyToken, textMessage(`${kindLabel[kind]} ${title.item} ใน ${title.note} ถูกจัดการแล้ว`));
+  }
+  if (info.requester === actor.user_id) return replySafely(event.replyToken, textMessage("ผู้ขอไม่สามารถอนุมัติรายการของตัวเองได้"));
+  if (action === "rv_ok" || action === "rv_no") {
+    const { error } = await admin.from("line_action_sessions").upsert({
+      line_user_id: lineUserId, actor_user_id: actor.user_id, request_id: info.requestId,
+      action: action === "rv_ok" ? "rev_approve" : "rev_reject", state: action === "rv_ok" ? "awaiting_confirmation" : "awaiting_reason",
+      ref_kind: kind, ref_id: refId, expires_at: new Date(Date.now() + 5 * 60_000).toISOString(), created_at: new Date().toISOString(),
+    }, { onConflict: "line_user_id" });
+    if (error) return replySafely(event.replyToken, textMessage("เริ่มรายการไม่สำเร็จ กรุณาลองใหม่"));
+    if (action === "rv_no") return replySafely(event.replyToken, textMessage(`กรุณาพิมพ์เหตุผลที่ปฏิเสธ${kindLabel[kind]} ${title.item} (${title.note}) ภายใน 5 นาที`));
+    return replySafely(event.replyToken, quickReplyMessage(`ยืนยันอนุมัติ${kindLabel[kind]}\n${title.note} · ${title.item}\n${info.summary}`, [
+      { label: "ยืนยันอนุมัติ", data: revisionPostback("rv_confirm", kind, refId) },
+      { label: "ยกเลิก", data: postbackData("cancel", info.requestId) },
+    ]));
+  }
+  if (action === "rv_confirm") {
+    const { data: session } = await admin.from("line_action_sessions").select("actor_user_id,ref_kind,ref_id")
+      .eq("line_user_id", lineUserId).eq("action", "rev_approve").eq("state", "awaiting_confirmation")
+      .gt("expires_at", new Date().toISOString()).maybeSingle();
+    if (!session || session.actor_user_id !== actor.user_id || session.ref_kind !== kind || session.ref_id !== refId)
+      return replySafely(event.replyToken, textMessage("ปุ่มยืนยันหมดอายุแล้ว กรุณากดอนุมัติจากการ์ดอีกครั้ง"));
+    const { error } = await admin.rpc("line_review_revision_as", { p_actor: actor.user_id, p_kind: kind, p_ref: refId, p_approve: true, p_reason: null });
+    await admin.from("line_action_sessions").delete().eq("line_user_id", lineUserId);
+    if (error) return replySafely(event.replyToken, textMessage(`อนุมัติไม่สำเร็จ: ${revisionErrorText(error)}`));
+    return replySafely(event.replyToken, textMessage(`อนุมัติ${kindLabel[kind]} ${title.item} ใน ${title.note} แล้ว ตัดยอดเรียบร้อย`));
+  }
+  return replySafely(event.replyToken, textMessage("ไม่รู้จักคำสั่งจากปุ่มนี้"));
+}
+
+async function pendingRevisionMessages(actor: Record<string, any>) {
+  const { data, error } = await admin.rpc("line_pending_revisions", { p_actor: actor.user_id });
+  if (error || !data?.length) return [];
+  const bubbles = data.slice(0, 10).map((row: any) => buildRevisionFlex({
+    kind: row.kind, lang: "th", request: { id: row.request_id, delivery_note_no: row.delivery_note_no, customer: row.customer },
+    itemName: row.item_name, requesterName: row.requester_name, fromQty: row.from_qty == null ? null : Number(row.from_qty),
+    toQty: Number(row.to_qty), purpose: row.purpose || "sale", reason: row.reason || "", siteUrl, refId: row.ref_id,
+  }).contents);
+  return [{ type: "flex", altText: `รายการแก้ไขใบส่งของรออนุมัติ ${data.length} รายการ`, contents: { type: "carousel", contents: bubbles } }];
+}
+
 async function handlePostback(event: Record<string, any>, lineUserId: string, actor: Record<string, any>) {
   let payload: Record<string, unknown> = {};
   try { payload = JSON.parse(String(event.postback?.data || "")); } catch { /* invalid button */ }
@@ -208,6 +295,7 @@ async function handlePostback(event: Record<string, any>, lineUserId: string, ac
   const requestId = typeof payload.r === "string" ? payload.r : "";
   if (["dispatch_cancel", "dispatch_edit", "dispatch_confirm", "purpose", "pick"].includes(action))
     return handleDispatchPostback(event, lineUserId, actor, action, requestId);
+  if (["rv_ok", "rv_no", "rv_confirm"].includes(action)) return handleRevisionPostback(event, lineUserId, actor, payload);
   if (Object.keys(payload).some(key => key !== "a" && key !== "r") || !/^[0-9a-f-]{36}$/i.test(requestId))
     return replySafely(event.replyToken, textMessage("ปุ่มนี้ไม่ถูกต้อง กรุณาเปิดรายการใหม่"));
   if (action === "cancel") {
@@ -257,10 +345,23 @@ async function handleText(event: Record<string, any>, lineUserId: string, actor:
     ]);
     return replySafely(event.replyToken, textMessage("ยกเลิกรายการแล้ว"));
   }
+  const { data: revReject } = await admin.from("line_action_sessions").select("actor_user_id,ref_kind,ref_id")
+    .eq("line_user_id", lineUserId).eq("action", "rev_reject").eq("state", "awaiting_reason")
+    .gt("expires_at", new Date().toISOString()).maybeSingle();
+  if (revReject && revReject.actor_user_id === actor.user_id && revReject.ref_id) {
+    if (text.length < 2) return replySafely(event.replyToken, textMessage("กรุณาระบุเหตุผลอย่างน้อย 2 ตัวอักษร"));
+    const kind = revReject.ref_kind as RevisionKind;
+    const info = await revisionInfo(kind, revReject.ref_id);
+    const { error } = await admin.rpc("line_review_revision_as", { p_actor: actor.user_id, p_kind: kind, p_ref: revReject.ref_id, p_approve: false, p_reason: text });
+    await admin.from("line_action_sessions").delete().eq("line_user_id", lineUserId);
+    if (error) return replySafely(event.replyToken, textMessage(`ปฏิเสธไม่สำเร็จ: ${revisionErrorText(error)}`));
+    const title = info ? await revisionTitle(info) : { note: "ใบส่งของ", item: "" };
+    return replySafely(event.replyToken, textMessage(`ปฏิเสธ${kindLabel[kind]} ${title.item} ใน ${title.note} แล้ว`));
+  }
   const { data: rejection } = await admin.from("line_action_sessions").select("actor_user_id,request_id,expires_at")
     .eq("line_user_id", lineUserId).eq("action", "reject").eq("state", "awaiting_reason")
     .gt("expires_at", new Date().toISOString()).maybeSingle();
-  if (rejection?.actor_user_id === actor.user_id) {
+  if (rejection && rejection.actor_user_id === actor.user_id) {
     if (text.length < 2) return replySafely(event.replyToken, textMessage("กรุณาระบุเหตุผลอย่างน้อย 2 ตัวอักษร"));
     const { request } = await requestInfo(rejection.request_id);
     const { error } = await admin.rpc("reject_dispatch_request_as", { p_actor: actor.user_id, p_request_id: rejection.request_id, p_reason: text });
@@ -273,10 +374,12 @@ async function handleText(event: Record<string, any>, lineUserId: string, actor:
   }
   if (text === "รออนุมัติ") {
     if (!["admin", "owner", "founder"].includes(actor.role)) return replySafely(event.replyToken, textMessage("บัญชีนี้ไม่มีสิทธิ์อนุมัติคำขอ"));
-    const { data, error } = await admin.rpc("line_pending_dispatch_requests", { p_actor: actor.user_id });
+    const [{ data, error }, revisions] = await Promise.all([
+      admin.rpc("line_pending_dispatch_requests", { p_actor: actor.user_id }), pendingRevisionMessages(actor),
+    ]);
     if (error) return replySafely(event.replyToken, textMessage("โหลดรายการไม่สำเร็จ กรุณาลองใหม่"));
-    if (!data?.length) return replySafely(event.replyToken, textMessage("ไม่มีคำขอที่คุณอนุมัติได้ในขณะนี้"));
-    return replySafely(event.replyToken, pendingRequestsFlex(data, siteUrl));
+    if (!data?.length && !revisions.length) return replySafely(event.replyToken, textMessage("ไม่มีคำขอที่คุณอนุมัติได้ในขณะนี้"));
+    return replySafely(event.replyToken, [...(data?.length ? [pendingRequestsFlex(data, siteUrl)] : []), ...revisions]);
   }
   if (text === "คำขอของฉัน") {
     const { data, error } = await admin.rpc("line_my_dispatch_requests", { p_actor: actor.user_id });

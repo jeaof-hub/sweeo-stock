@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=returns-1">
+<link rel="stylesheet" href="style.css?v=stock-count-1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
@@ -62,6 +62,7 @@
       <button class="tab" role="tab" id="tabInvoices" aria-selected="false" type="button" hidden>INV <span id="invoiceBadge"></span></button>
       <button class="tab" role="tab" id="tabPrices" aria-selected="false" type="button" hidden>ราคา</button>
       <button class="tab" role="tab" id="tabValue" aria-selected="false" type="button" hidden>มูลค่าสต็อก</button>
+      <button class="tab" role="tab" id="tabCount" aria-selected="false" type="button" hidden>นับสต๊อก</button>
       <button class="tab" role="tab" id="tabAudit" aria-selected="false" type="button" hidden>รายการที่ถูกลบ</button>
       <button class="tab" role="tab" id="tabChanges" aria-selected="false" type="button" hidden>บันทึกการเปลี่ยนแปลง</button>
     </div>
@@ -70,6 +71,7 @@
   <p class="banner" id="banner" hidden></p>
   <p class="banner auth-error" id="authNotice" role="alert" hidden></p>
   <p class="banner line-quota-banner" id="lineQuotaBanner" role="status" hidden></p>
+  <p class="banner count-banner" id="countBanner" role="status" hidden></p>
 
   <section id="viewDashboard" hidden>
     <div class="dashboard-head"><div><h2>ภาพรวม</h2><p id="dashboardPeriod">ข้อมูลล่าสุด</p></div><button class="btn sm" id="dashboardRefresh" type="button">รีเฟรช</button></div>
@@ -154,6 +156,32 @@
     <div class="value-tools"><label for="valueSort">เรียงตาม</label><select id="valueSort"><option value="value">มูลค่ามากไปน้อย</option><option value="slow">ของค้างก่อน</option><option value="cover">อยู่ได้นานที่สุด</option></select><span class="count" id="valueCount"></span></div>
     <div id="valueList" aria-live="polite"></div>
     <details class="value-missing" id="valueMissingBox"><summary id="valueMissingTitle"></summary><div id="valueMissing"></div></details>
+  </section>
+
+  <section id="viewCount" hidden>
+    <div class="price-head"><div><h2>นับสต๊อก</h2><p class="price-source" id="countSource"></p></div><div class="count-head-actions"><button class="btn sm" id="countCsvBtn" type="button" hidden>ดาวน์โหลด CSV</button></div></div>
+    <div id="countOpenBox" hidden>
+      <p class="count-warn">ระหว่างรอบนับ ระบบจะงดรับเข้า เบิกจ่าย รับคืน และลบรายการทั้งหมด (รวมใน LINE) จนกว่าจะยืนยันหรือยกเลิกรอบนับ</p>
+      <div class="grid"><div class="f"><label for="countTitle">ชื่อรอบนับ</label><input id="countTitle" autocomplete="off" placeholder="เช่น ตรวจนับประจำปี 2569"></div>
+      <div class="f"><label for="countDate">วันที่นับ</label><input id="countDate" type="date"></div></div>
+      <div class="count-actions-row"><button class="btn primary" id="countOpenBtn" type="button">เปิดรอบนับ</button><span class="msg" id="countOpenMsg"></span></div>
+    </div>
+    <p class="count-empty" id="countNone" hidden>ยังไม่มีรอบนับที่เปิดอยู่ ให้แอดมิน เจ้าของ หรือผู้ก่อตั้งเปิดรอบนับก่อน</p>
+    <div id="countActive" hidden>
+      <div class="value-cards" id="countCards"></div>
+      <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="countQuery" type="search" placeholder="ค้นหารุ่น รหัส หรือที่เก็บ" autocomplete="off" aria-label="ค้นหาสินค้าที่จะนับ"></div>
+      <div class="chips" id="countFilters" role="group" aria-label="กรองรายการนับ">
+        <button class="chip" type="button" data-count-filter="all" aria-pressed="true">ทั้งหมด</button>
+        <button class="chip" type="button" data-count-filter="todo" aria-pressed="false">ยังไม่นับ</button>
+        <button class="chip" type="button" data-count-filter="done" aria-pressed="false">นับแล้ว</button>
+        <button class="chip" type="button" data-count-filter="diff" aria-pressed="false" data-count-confirmer>ไม่ตรงระบบ</button>
+      </div>
+      <p class="count" id="countCount"></p>
+      <div id="countList" aria-live="polite"></div>
+      <div class="count-actions-row" id="countConfirmBar" hidden><button class="btn primary" id="countApplyBtn" type="button">ยืนยันปรับยอดตามผลนับ</button><button class="btn" id="countCancelBtn" type="button">ยกเลิกรอบนับ</button><span class="msg" id="countMsg"></span></div>
+    </div>
+    <details class="value-missing" id="countHistoryBox" hidden><summary>รอบนับที่ผ่านมา</summary><div id="countHistory"></div></details>
   </section>
 
   <section id="viewChanges" hidden>
@@ -415,8 +443,8 @@
 <datalist id="invoiceCustomerList"></datalist>
 <datalist id="endCustList"></datalist>
 
-<script src="i18n-zh-TW.js?v=stock-value-1"></script>
-<script src="i18n.js?v=stock-value-1"></script>
+<script src="i18n-zh-TW.js?v=stock-count-1"></script>
+<script src="i18n.js?v=stock-count-1"></script>
 <script src="pwa.js?v=1"></script>
 <script src="delivery-note.js?v=end-customer-1"></script>
 <script src="delivery-pdf.js?v=1"></script>
@@ -427,6 +455,7 @@
 <script src="price-list.js?v=1"></script>
 <script src="customers.js?v=1"></script>
 <script src="stock-value.js?v=1"></script>
-<script src="app.js?v=returns-1"></script>
+<script src="stock-count.js?v=1"></script>
+<script src="app.js?v=stock-count-1"></script>
 </body>
 </html>

@@ -1,0 +1,137 @@
+/* Browser regression: stock count rounds (migration 41). Supabase is simulated; nothing real changes.
+ * Run: python3 -m http.server 8765 & node tests/browser/stock-count.cjs
+ */
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const base = process.env.BASE_URL || 'http://127.0.0.1:8765/';
+const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const items = [{id:'i-a',active:true,code:'C-A',model:'MODEL-A',spec:'A',type:'Bulb',dept:'Retail',loc:'R1',opening:100,avg_month:1,rop:1,sort_order:1},
+ {id:'i-b',active:true,code:'C-B',model:'MODEL-B',spec:'B',type:'Bulb',dept:'Retail',loc:'R2',opening:10,avg_month:1,rop:1,sort_order:2},
+ {id:'i-c',active:true,code:'C-C',model:'MODEL-C',spec:'C',type:'Panel',dept:'Project',opening:4,avg_month:1,rop:1,sort_order:3}];
+const movements = [{id:'m-1',item_id:'i-a',kind:'out',qty:5,date:'2026-12-01'}];
+const openRound = {id:'cnt-1',title:'ตรวจนับประจำปี 2569',count_date:'2026-12-12',status:'open',opened_by:'u-admin',opened_at:'2026-12-12T01:00:00Z'};
+const pastRound = {id:'cnt-0',title:'นับกลางปี',count_date:'2026-06-30',status:'applied',opened_by:'u-admin',opened_at:'2026-06-30T01:00:00Z',closed_by:'u-owner',closed_at:'2026-06-30T09:00:00Z',adjusted_items:4};
+const lines = [{count_id:'cnt-1',item_id:'i-b',counted_qty:8,counted_by:'u-warehouse',counted_at:'2026-12-12T02:00:00Z'}];
+const mock = (role, open) => `window.testRpc=[];window.supabase={createClient(){
+ const tables={items:${JSON.stringify(items)},movements:${JSON.stringify(movements)},stock_audit:[],dispatch_requests:[],dispatch_request_lines:[],dispatch_line_additions:[],invoices:[],customers:[],customer_aliases:[],dispatch_returns:[],
+  stock_counts:${JSON.stringify(open ? [openRound, pastRound] : [pastRound])},stock_count_lines:${JSON.stringify(open ? lines : [])}};
+ function query(data,error=null){const q={then(a,b){return Promise.resolve({data:error?null:JSON.parse(JSON.stringify(data)),error}).then(a,b)}};for(const k of ['select','eq','is','not','order','range','limit','abortSignal','lt','in'])q[k]=()=>q;return q;}
+ return {
+  rpc(name,args){window.testRpc.push({name,args});const data=name==='my_role'?'${role}':name==='my_username'?'${role}':name==='staff_display_names'?[{user_id:'u-warehouse',name:'Wichai'},{user_id:'u-admin',name:'Anong'},{user_id:'u-owner',name:'Boss'}]:name==='dashboard_summary'?{}:name==='apply_stock_count'?{counted:2,adjusted:2,qty_in:0,qty_out:3}:name==='open_stock_count'?'cnt-9':[];return query(data)},
+  from(name){if(${role === 'auditor' ? 'true' : 'false'}&&name.startsWith('stock_count'))return query(null,{message:'permission denied'});return query(tables[name]||[])},
+  channel(){const c={on(){return c},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return c}};return c},removeChannel(){},realtime:{setAuth(){}},
+  auth:{onAuthStateChange(cb){setTimeout(()=>cb('INITIAL_SESSION',{access_token:'t',user:{id:'u-${role}',email:'${role}@example.test'}}),0)},signOut(){return Promise.resolve()},getSession(){return Promise.resolve({data:{session:{access_token:'t'}},error:null})}}
+ };
+}};`;
+async function open(browser, role, isOpen, lang) {
+ const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const errors=[]; page.on('pageerror',e=>errors.push(e.message));
+ const dialogs=[]; page.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
+ if (lang) await page.addInitScript(l => localStorage.setItem('sweeo-language', l), lang);
+ await page.route('https://fonts.googleapis.com/**', r => r.abort());
+ await page.route('https://cdnjs.cloudflare.com/**', r => r.fulfill({body:''}));
+ await page.route('**/supabase.js', r => r.fulfill({contentType:'application/javascript', body: mock(role, isOpen)}));
+ await page.goto(base,{waitUntil:'networkidle'});
+ await page.waitForFunction(() => !document.querySelector('#tabs').hidden && /อัปเดต|Updated|更新/.test(document.querySelector('#status').textContent));
+ return {page,errors,dialogs};
+}
+(async () => {
+ const browser = await chromium.launch({headless:true, executablePath: chrome});
+ try {
+  { // warehouse counts blind
+   const {page,errors} = await open(browser, 'warehouse', true);
+   assert.equal(await page.locator('#countBanner').isVisible(), true);
+   assert.match(await page.locator('#countBanner').innerText(), /กำลังตรวจนับสต๊อก \(ตรวจนับประจำปี 2569\)/);
+   await page.click('#countBanner');
+   await page.waitForSelector('#viewCount:not([hidden])');
+   assert.equal(await page.locator('#countOpenBox').isVisible(), false);
+   assert.equal(await page.locator('#countConfirmBar').isVisible(), false);
+   assert.equal(await page.locator('[data-count-filter="diff"]').isVisible(), false);
+   assert.equal(await page.locator('[data-count-diff]').count(), 0, 'warehouse sees no difference');
+   assert.doesNotMatch(await page.locator('#countList').innerText(), /ในระบบ/);
+   assert.match(await page.locator('#countCards').innerText(), /1 \/ 3/);
+   assert.equal(await page.locator('[data-count-qty="i-b"]').inputValue(), '8');
+   assert.match(await page.locator('[data-count-row="i-b"] [data-count-status]').innerText(), /Wichai/);
+   await page.fill('[data-count-qty="i-a"]', 'abc');
+   await page.press('[data-count-qty="i-a"]', 'Enter');
+   assert.match(await page.locator('[data-count-row="i-a"] [data-count-status]').innerText(), /จำนวนเต็ม/);
+   assert.equal(await page.evaluate(() => testRpc.filter(c => c.name === 'set_stock_count_line').length), 0);
+   await page.fill('[data-count-qty="i-a"]', '1,234');
+   await page.press('[data-count-qty="i-a"]', 'Enter');
+   assert.equal(await page.evaluate(() => document.activeElement.dataset.countQty), 'i-b', 'Enter moves to the next item');
+   await page.waitForFunction(() => testRpc.some(c => c.name === 'set_stock_count_line'));
+   assert.deepEqual(await page.evaluate(() => testRpc.find(c => c.name === 'set_stock_count_line').args), {p_count:'cnt-1',p_item:'i-a',p_qty:1234,p_note:''});
+   await page.waitForFunction(() => /2 \/ 3/.test(document.querySelector('#countCards').innerText));
+   await page.click('[data-count-filter="todo"]');
+   assert.deepEqual(await page.$$eval('[data-count-row]', rs => rs.map(r => r.dataset.countRow)), ['i-c']);
+   await page.click('[data-count-filter="all"]');
+   await page.fill('[data-count-qty="i-b"]', '');
+   await page.locator('[data-count-qty="i-b"]').blur();
+   await page.waitForFunction(() => testRpc.filter(c => c.name === 'set_stock_count_line').length === 2);
+   assert.equal(await page.evaluate(() => testRpc.filter(c => c.name === 'set_stock_count_line')[1].args.p_qty), null);
+   assert.equal(await page.locator('#countHistoryBox').isVisible(), true);
+   assert.equal(await page.locator('[data-count-csv]').count(), 0, 'warehouse cannot download past results');
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
+  { // admin sees differences and confirms
+   const {page,errors,dialogs} = await open(browser, 'admin', true);
+   assert.equal(await page.locator('#outBtn').isVisible(), false, 'stock actions hidden during a count');
+   await page.click('#tabCount');
+   assert.match(await page.locator('[data-count-row="i-b"]').innerText(), /ในระบบ\s*10[\s\S]*-2/);
+   assert.match(await page.locator('#countCards').innerText(), /ไม่ตรงระบบ\s*1\s*เพิ่ม 0 \/ ลด 2 ชิ้น/);
+   await page.fill('[data-count-qty="i-a"]', '96');
+   await page.locator('[data-count-qty="i-a"]').blur();
+   await page.waitForFunction(() => /\+1/.test(document.querySelector('[data-count-row="i-a"] [data-count-diff]').innerText));
+   await page.click('[data-count-filter="diff"]');
+   assert.deepEqual(await page.$$eval('[data-count-row]', rs => rs.map(r => r.dataset.countRow)), ['i-a','i-b']);
+   const download = page.waitForEvent('download');
+   await page.click('#countCsvBtn');
+   assert.equal((await download).suggestedFilename(), 'stock-count-2026-12-12.csv');
+   await page.click('#countApplyBtn');
+   await page.waitForFunction(() => testRpc.some(c => c.name === 'apply_stock_count'));
+   assert.match(dialogs.at(-1), /ยืนยันปรับยอด 2 รายการที่ไม่ตรงระบบ \(เพิ่ม 1 \/ ลด 2 ชิ้น\) จากที่นับแล้ว 2 รายการ; อีก 1 รายการ/);
+   assert.deepEqual(await page.evaluate(() => testRpc.find(c => c.name === 'apply_stock_count').args), {p_count:'cnt-1'});
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
+  { // admin opens a round
+   const {page,errors,dialogs} = await open(browser, 'admin', false);
+   assert.equal(await page.locator('#countBanner').isVisible(), false);
+   assert.equal(await page.locator('#outBtn').isVisible(), true, 'actions back when no round');
+   await page.click('#tabCount');
+   assert.equal(await page.locator('#countOpenBox').isVisible(), true);
+   assert.equal(await page.locator('#countActive').isVisible(), false);
+   assert.match(await page.locator('#countHistory').textContent(), /นับกลางปี[\s\S]*ปรับยอดแล้ว 4 รายการ · Boss/);
+   await page.fill('#countTitle', 'ตรวจนับประจำปี 2569');
+   await page.fill('#countDate', '2026-12-12');
+   await page.click('#countOpenBtn');
+   await page.waitForFunction(() => testRpc.some(c => c.name === 'open_stock_count'));
+   assert.match(dialogs[0], /รับเข้า เบิกจ่าย และรับคืนไม่ได้/);
+   assert.deepEqual(await page.evaluate(() => testRpc.find(c => c.name === 'open_stock_count').args), {p_title:'ตรวจนับประจำปี 2569',p_date:'2026-12-12'});
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
+  { // warehouse with no round
+   const {page} = await open(browser, 'warehouse', false);
+   await page.click('#tabCount');
+   assert.equal(await page.locator('#countNone').isVisible(), true);
+   assert.equal(await page.locator('#countOpenBox').isVisible(), false);
+   await page.close();
+  }
+  { // executive sees nothing of it
+   const {page,errors} = await open(browser, 'auditor', true);
+   assert.equal(await page.locator('#tabCount').isVisible(), false);
+   assert.equal(await page.locator('#countBanner').isVisible(), false);
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
+  { // Chinese interface
+   const {page} = await open(browser, 'owner', true, 'zh-TW');
+   assert.match(await page.locator('#countBanner').innerText(), /盤點進行中（ตรวจนับประจำปี 2569）/);
+   assert.match(await page.locator('#tabCount').innerText(), /庫存盤點/);
+   await page.close();
+  }
+  console.log('stock count browser regression: PASS');
+ } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exit(1); });

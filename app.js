@@ -41,6 +41,8 @@
   const priceView = window.SWEEO_PRICE_LIST;
   const valueView = window.SWEEO_STOCK_VALUE;
   let itemCosts = [];               // founder/owner only (RLS returns nothing to other roles)
+  const SC = window.SWEEO_STOCK_COUNT;
+  let stockCount = null, stockCountLines = [], stockCountHistory = [], countFilter = "all", countRenderPending = false, countLoadTimer = null;   // migration 41
   let moreStockChanges = false;
   let calc = new Map();            // id -> {inQ,out,bal,status}
   let staffNames = {};
@@ -186,6 +188,7 @@
     customerIndex = customerRows.error ? new Map() : CUST.index(customerList, aliasRows.error ? [] : aliasRows.data);
     itemCosts = costRows.error ? [] : (costRows.data || []);
     dispatchReturns = returnRows.error ? [] : (returnRows.data || []).map(x => ({ ...x, qty: Number(x.qty) }));   // before migration 39 the table is missing   // before migration 37 the table is missing
+    await loadStockCount(signal);
   }
   const reloadCoordinator = window.SWEEO_REALTIME_LIFECYCLE.createReloadCoordinator({
     timeoutMs: 20000,
@@ -229,7 +232,9 @@
       .on("postgres_changes", { event: "*", schema: "public", table: "dispatch_request_lines" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "dispatch_line_additions" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "dispatch_returns" }, scheduleReload)
-      .on("postgres_changes", { event: "*", schema: "public", table: "invoices" }, scheduleReload);
+      .on("postgres_changes", { event: "*", schema: "public", table: "invoices" }, scheduleReload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "stock_counts" }, scheduleCountLoad)
+      .on("postgres_changes", { event: "*", schema: "public", table: "stock_count_lines" }, scheduleCountLoad);
     channel = nextChannel;
     nextChannel.subscribe(status => {
       if (generation !== channelGeneration || channel !== nextChannel) return;
@@ -299,7 +304,7 @@
     $("tabMine").hidden = !["warehouse", "admin"].includes(currentRole);
     $("tabDeliveryNotes").hidden = !dispatchView.canSeeDeliveryNotes(currentRole);
     $("tabInvoices").hidden = !canManageInvoices();
-    $("tabPrices").hidden = !priceView.canSeePrices(currentRole); $("tabValue").hidden = !priceView.canSeePrices(currentRole);
+    $("tabPrices").hidden = !priceView.canSeePrices(currentRole); $("tabValue").hidden = !priceView.canSeePrices(currentRole); $("tabCount").hidden = !SC.canCount(currentRole);
     $("outBtn").textContent = currentRole === "warehouse" ? "ขอเบิก" : "เบิกสินค้า";
     $("alerts").hidden = !isMember; $("exportBtn").hidden = !canManageStock();
     $("manageUsersBtn").hidden = !canManageUsers();
@@ -318,8 +323,8 @@
       $("pw1").value = ""; $("pw2").value = ""; $("pwMsg").textContent = "";
       openDlg($("dPw"));
     }
-    if (!isMember || !canManageStock() && !$("viewAudit").hidden || !canManageUsers() && !$("viewChanges").hidden || !canManageInvoices() && !$("viewInvoices").hidden || !dispatchView.canSeeDeliveryNotes(currentRole) && !$("viewDeliveryNotes").hidden || !priceView.canSeePrices(currentRole) && (!$("viewPrices").hidden || !$("viewValue").hidden)) setTab("stock");
-    items = new Map(); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; priceRows = null; priceCategory = ""; itemCosts = []; $("valueList").innerHTML = ""; $("valueQuery").value = ""; $("priceList").innerHTML = ""; $("priceChips").innerHTML = ""; $("priceCount").textContent = ""; $("priceQuery").value = ""; dispatchRequests = []; dispatchLines = []; dispatchAdditions = []; pendingByItem = new Map(); moreStockChanges = false; statusFilter = "";
+    if (!isMember || !canManageStock() && !$("viewAudit").hidden || !canManageUsers() && !$("viewChanges").hidden || !canManageInvoices() && !$("viewInvoices").hidden || !dispatchView.canSeeDeliveryNotes(currentRole) && !$("viewDeliveryNotes").hidden || !priceView.canSeePrices(currentRole) && (!$("viewPrices").hidden || !$("viewValue").hidden) || !SC.canCount(currentRole) && !$("viewCount").hidden) setTab("stock");
+    items = new Map(); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; priceRows = null; priceCategory = ""; itemCosts = []; stockCount = null; stockCountLines = []; stockCountHistory = []; $("countBanner").hidden = true; $("countList").innerHTML = ""; $("valueList").innerHTML = ""; $("valueQuery").value = ""; $("priceList").innerHTML = ""; $("priceChips").innerHTML = ""; $("priceCount").textContent = ""; $("priceQuery").value = ""; dispatchRequests = []; dispatchLines = []; dispatchAdditions = []; pendingByItem = new Map(); moreStockChanges = false; statusFilter = "";
     $("list").innerHTML = `<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>`;
     await reload();
     if (isMember) {
@@ -727,6 +732,7 @@
     $("tabInvoices").setAttribute("aria-selected", String(which === "invoices"));
     $("tabPrices").setAttribute("aria-selected", String(which === "prices")); $("viewPrices").hidden = which !== "prices";
     $("tabValue").setAttribute("aria-selected", String(which === "value")); $("viewValue").hidden = which !== "value";
+    $("tabCount").setAttribute("aria-selected", String(which === "count")); $("viewCount").hidden = which !== "count";
     $("viewDashboard").hidden = which !== "dashboard"; $("viewStock").hidden = which !== "stock"; $("viewLog").hidden = which !== "log"; $("viewAudit").hidden = which !== "audit"; $("viewChanges").hidden = which !== "changes"; $("viewPending").hidden = which !== "pending"; $("viewMine").hidden = which !== "mine"; $("viewDeliveryNotes").hidden = which !== "deliveryNotes"; $("viewInvoices").hidden = which !== "invoices";
     if (which === "dashboard") renderDashboard();
     if (which === "log") renderLog();
@@ -737,6 +743,7 @@
     if (which === "invoices") renderInvoices();
     if (which === "prices") openPrices();
     if (which === "value") renderStockValue();
+    if (which === "count") renderCount();
   }
   $("tabDashboard").onclick = () => setTab("dashboard");
   $("tabStock").onclick = () => setTab("stock"); $("tabLog").onclick = () => setTab("log"); $("tabAudit").onclick = () => { if (canManageStock()) setTab("audit"); };
@@ -746,6 +753,7 @@
   $("tabInvoices").onclick = () => { if (canManageInvoices()) setTab("invoices"); };
   $("tabPrices").onclick = () => { if (priceView.canSeePrices(currentRole)) setTab("prices"); };
   $("tabValue").onclick = () => { if (priceView.canSeePrices(currentRole)) setTab("value"); };
+  $("tabCount").onclick = () => { if (SC.canCount(currentRole)) setTab("count"); };
 
   /* ---------- stock value at cost (founder/owner only; enforced by RLS) ---------- */
   const baht = n => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
@@ -786,6 +794,158 @@
   $("valueQuery").addEventListener("input", renderStockValue);
   $("valueSort").addEventListener("change", renderStockValue);
   $("valueList").addEventListener("click", e => { const b = e.target.closest("[data-value-item]"); if (b) openItem(b.dataset.valueItem); });
+
+  /* ---------- stock count rounds (migration 41) ---------- */
+  // Stock is locked by the database while a round is open; this view only collects counts and confirms them.
+  async function loadStockCount(signal) {
+    if (!SC.canCount(currentRole)) { stockCount = null; stockCountLines = []; stockCountHistory = []; return; }
+    const rounds = await withSignal(sb.from("stock_counts").select("*").order("opened_at", { ascending: false }).limit(30), signal);
+    if (rounds.error) { stockCount = null; stockCountLines = []; stockCountHistory = []; return; }   // before migration 41
+    stockCount = (rounds.data || []).find(r => r.status === "open") || null;
+    stockCountHistory = (rounds.data || []).filter(r => r.status !== "open");
+    if (!stockCount) { stockCountLines = []; return; }
+    const lines = await fetchAll(() => sb.from("stock_count_lines").select("*").eq("count_id", stockCount.id).order("item_id"), signal);
+    stockCountLines = lines.map(l => ({ ...l, counted_qty: Number(l.counted_qty) }));
+  }
+  function scheduleCountLoad() {
+    clearTimeout(countLoadTimer);
+    countLoadTimer = setTimeout(async () => {
+      const wasOpen = stockCount?.id;
+      try { await loadStockCount(); } catch (_) { return; }
+      if (wasOpen && !stockCount) { reload(); return; }   // round closed: adjustments changed balances
+      renderCountBanner(); if (!$("viewCount").hidden) renderCountSafe();
+    }, 500);
+  }
+  function renderCountBanner() {
+    const b = $("countBanner");
+    b.hidden = !stockCount;
+    $("actions").hidden = !canRecord() || !!stockCount;   // stock-in/dispatch are locked during a count
+    if (stockCount) b.textContent = t(`กำลังตรวจนับสต๊อก (${stockCount.title}) งดรับเข้า เบิกจ่าย และรับคืนชั่วคราว จนกว่าจะยืนยันหรือยกเลิกรอบนับ`);
+  }
+  $("countBanner").addEventListener("click", () => { if (SC.canCount(currentRole)) setTab("count"); });
+  const countItems = () => [...items.values()].sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || String(a.id).localeCompare(String(b.id)));
+  const countSummary = () => SC.summarize(countItems(), id => calc.get(id)?.bal || 0, stockCountLines);
+  const countWho = l => l ? `${staffNames[l.counted_by] || "–"} ${new Date(l.counted_at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}` : t("ยังไม่นับ");
+  const signed = n => (n > 0 ? "+" : "") + fmt(n);
+  function renderCountSafe() {
+    if ($("countList").contains(document.activeElement)) { countRenderPending = true; renderCountCards(); return; }
+    renderCount();
+  }
+  function renderCountCards() {
+    if (!stockCount) return;
+    const s = countSummary(), confirmer = SC.canConfirm(currentRole);
+    $("countCards").innerHTML = `<div class="value-card"><small>${esc(t("นับแล้ว"))}</small><b>${fmt(s.counted)} / ${fmt(s.total)}</b><span>${esc(t(`ยังไม่นับ ${fmt(s.todo)} รายการ`))}</span></div>` +
+      (confirmer ? `<div class="value-card${s.diffItems ? " warn" : ""}"><small>${esc(t("ไม่ตรงระบบ"))}</small><b>${fmt(s.diffItems)}</b><span>${esc(t(`เพิ่ม ${fmt(s.plus)} / ลด ${fmt(s.minus)} ชิ้น`))}</span></div>` : "");
+    return s;
+  }
+  function renderCount() {
+    if (!SC.canCount(currentRole)) return;
+    countRenderPending = false;
+    const confirmer = SC.canConfirm(currentRole), open = stockCount;
+    $("countOpenBox").hidden = !!open || !confirmer;
+    $("countNone").hidden = !!open || confirmer;
+    $("countActive").hidden = !open;
+    $("countCsvBtn").hidden = !open || !confirmer;
+    $("countConfirmBar").hidden = !open || !confirmer;
+    renderCountHistory();
+    if (!open) { $("countSource").textContent = ""; if (!$("countDate").value) $("countDate").value = today(); return; }
+    $("countSource").textContent = t(`${open.title} · วันที่นับ ${thDate(open.count_date)} · เปิดโดย ${staffNames[open.opened_by] || "–"}`);
+    if (!confirmer && countFilter === "diff") countFilter = "all";
+    const s = renderCountCards();
+    document.querySelectorAll("[data-count-filter]").forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.countFilter === countFilter)); b.classList.toggle("active", b.dataset.countFilter === countFilter); });
+    document.querySelectorAll("[data-count-confirmer]").forEach(b => { b.hidden = !confirmer; });
+    const rows = SC.filterRows(s.rows, { query: $("countQuery").value, filter: countFilter });
+    $("countCount").textContent = t(`แสดง ${fmt(rows.length)} รายการ`);
+    $("countList").innerHTML = rows.length ? `<div class="count-table">${rows.slice(0, 300).map(r => `<div class="count-row${r.line ? " done" : ""}${confirmer && r.line && r.diff ? " off" : ""}" data-count-row="${esc(r.item.id)}">
+      <span class="value-name" data-no-translate><b>${esc(r.item.model || r.item.code || "–")}</b><small>${esc([r.item.code, r.item.loc, r.item.dept].filter(Boolean).join(" · "))}</small></span>
+      ${confirmer ? `<span class="value-cell"><small>${esc(t("ในระบบ"))}</small>${fmt(r.bal)}</span>` : ""}
+      <label class="count-input"><small>${esc(t("นับได้"))}</small><input type="text" inputmode="numeric" autocomplete="off" enterkeyhint="next" data-count-qty="${esc(r.item.id)}" value="${r.counted ?? ""}" aria-label="${esc(t("จำนวนที่นับได้"))} ${esc(r.item.model || r.item.code || "")}"></label>
+      ${confirmer ? `<span class="value-cell strong" data-count-diff><small>${esc(t("ส่วนต่าง"))}</small>${r.line ? signed(r.diff) : "–"}</span>` : ""}
+      <small class="count-status" data-count-status>${esc(countWho(r.line))}</small></div>`).join("")}</div>${rows.length > 300 ? `<p class="count">${esc(t("แสดง 300 รายการแรก พิมพ์คำค้นหาเพื่อกรองให้แคบลง"))}</p>` : ""}`
+      : `<div class="state"><p>${esc(t("ไม่พบรายการ"))}</p></div>`;
+  }
+  function renderCountHistory() {
+    const box = $("countHistoryBox"), list = stockCountHistory.slice(0, 20);
+    box.hidden = !list.length;
+    $("countHistory").innerHTML = list.map(r => `<div class="count-history-row"><span><b data-no-translate>${esc(r.title)}</b><small>${esc(thDate(r.count_date))} · ${esc(r.status === "applied" ? t(`ปรับยอดแล้ว ${fmt(r.adjusted_items || 0)} รายการ`) : t("ยกเลิก"))} · ${esc(staffNames[r.closed_by] || "–")}</small></span>${SC.canConfirm(currentRole) ? `<button class="btn sm" type="button" data-count-csv="${esc(r.id)}">CSV</button>` : ""}</div>`).join("");
+  }
+  async function saveCountInput(input) {
+    if (!stockCount) return;
+    const id = input.dataset.countQty, row = input.closest("[data-count-row]"), status = row?.querySelector("[data-count-status]");
+    const q = SC.parseQty(input.value), line = stockCountLines.find(l => l.item_id === id);
+    if (q === undefined) { input.setAttribute("aria-invalid", "true"); if (status) status.textContent = t("ใส่จำนวนเต็ม 0 ขึ้นไป"); return; }
+    input.removeAttribute("aria-invalid");
+    if (q === (line ? line.counted_qty : null)) return;
+    if (status) status.textContent = t("กำลังบันทึก…");
+    const { error } = await sb.rpc("set_stock_count_line", { p_count: stockCount.id, p_item: id, p_qty: q, p_note: "" });
+    if (error) { if (status) status.textContent = dbErr(error); input.setAttribute("aria-invalid", "true"); return; }
+    stockCountLines = stockCountLines.filter(l => l.item_id !== id);
+    const saved = q === null ? null : { count_id: stockCount.id, item_id: id, counted_qty: q, counted_by: session.user.id, counted_at: new Date().toISOString(), system_qty: null };
+    if (saved) stockCountLines.push(saved);
+    if (row) {
+      row.classList.toggle("done", !!saved);
+      const bal = calc.get(id)?.bal || 0, diffCell = row.querySelector("[data-count-diff]");
+      row.classList.toggle("off", !!saved && SC.canConfirm(currentRole) && q !== bal);
+      if (diffCell) diffCell.lastChild.textContent = saved ? signed(q - bal) : "–";
+      if (status) status.textContent = countWho(saved);
+    }
+    renderCountCards();
+  }
+  $("countList").addEventListener("change", e => { const i = e.target.closest("[data-count-qty]"); if (i) saveCountInput(i); });
+  $("countList").addEventListener("keydown", e => {
+    const i = e.target.closest("[data-count-qty]"); if (!i || e.key !== "Enter") return;
+    e.preventDefault();
+    const all = [...$("countList").querySelectorAll("[data-count-qty]")], next = all[all.indexOf(i) + 1];
+    if (next) next.focus(); else i.blur();
+  });
+  $("countList").addEventListener("focusout", () => setTimeout(() => { if (countRenderPending && !$("countList").contains(document.activeElement)) renderCount(); }, 0));
+  $("countQuery").addEventListener("input", renderCount);
+  $("countFilters").addEventListener("click", e => { const b = e.target.closest("[data-count-filter]"); if (!b) return; countFilter = b.dataset.countFilter; renderCount(); });
+  $("countOpenBtn").onclick = async () => {
+    if (!SC.canConfirm(currentRole)) return;
+    $("countOpenMsg").textContent = "";
+    if (!confirm(t("เปิดรอบนับตอนนี้? ระหว่างนับจะรับเข้า เบิกจ่าย และรับคืนไม่ได้ (รวมใน LINE) จนกว่าจะยืนยันหรือยกเลิกรอบนับ"))) return;
+    $("countOpenBtn").disabled = true;
+    const { error } = await sb.rpc("open_stock_count", { p_title: $("countTitle").value.trim(), p_date: $("countDate").value || null });
+    $("countOpenBtn").disabled = false;
+    if (error) { $("countOpenMsg").textContent = dbErr(error); return; }
+    $("countTitle").value = ""; toast(t("เปิดรอบนับแล้ว"));
+    await loadStockCount(); renderCountBanner(); renderCount();
+  };
+  $("countApplyBtn").onclick = async () => {
+    if (!stockCount || !SC.canConfirm(currentRole)) return;
+    $("countMsg").textContent = "";
+    const s = countSummary();
+    if (!s.counted) { $("countMsg").textContent = t("ยังไม่มีผลนับ"); return; }
+    if (!confirm(t(`ยืนยันปรับยอด ${fmt(s.diffItems)} รายการที่ไม่ตรงระบบ (เพิ่ม ${fmt(s.plus)} / ลด ${fmt(s.minus)} ชิ้น) จากที่นับแล้ว ${fmt(s.counted)} รายการ; อีก ${fmt(s.todo)} รายการที่ยังไม่นับจะคงยอดเดิม แล้วปิดรอบนับ`))) return;
+    $("countApplyBtn").disabled = true;
+    const { data, error } = await sb.rpc("apply_stock_count", { p_count: stockCount.id });
+    $("countApplyBtn").disabled = false;
+    if (error) { $("countMsg").textContent = dbErr(error); return; }
+    toast(t(`ปรับยอดแล้ว ${fmt(Number(data?.adjusted) || 0)} รายการ ปิดรอบนับแล้ว`));
+    stockCount = null; reload();
+  };
+  $("countCancelBtn").onclick = async () => {
+    if (!stockCount || !SC.canConfirm(currentRole)) return;
+    if (!confirm(t("ยกเลิกรอบนับ? ผลนับที่กรอกไว้จะไม่ถูกนำไปปรับยอด และระบบจะกลับมารับเข้า/เบิกได้ตามปกติ"))) return;
+    const { error } = await sb.rpc("cancel_stock_count", { p_count: stockCount.id });
+    if (error) { $("countMsg").textContent = dbErr(error); return; }
+    toast(t("ยกเลิกรอบนับแล้ว")); await loadStockCount(); renderCountBanner(); renderCount();
+  };
+  function downloadCountCsv(round, lines) {
+    const csv = SC.toCsv(SC.summarize(countItems(), id => calc.get(id)?.bal || 0, lines).rows, id => staffNames[id] || "");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    a.download = `stock-count-${String(round.count_date).slice(0, 10)}.csv`;
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  $("countCsvBtn").onclick = () => { if (stockCount) downloadCountCsv(stockCount, stockCountLines); };
+  $("countHistory").addEventListener("click", async e => {
+    const b = e.target.closest("[data-count-csv]"); if (!b) return;
+    const round = stockCountHistory.find(r => r.id === b.dataset.countCsv); if (!round) return;
+    try { const lines = await fetchAll(() => sb.from("stock_count_lines").select("*").eq("count_id", round.id).order("item_id")); downloadCountCsv(round, lines); }
+    catch (err) { toast(dbErr(err)); }
+  });
 
   /* ---------- price list (founder/owner only; enforced by RLS) ---------- */
   async function openPrices() {
@@ -1188,6 +1348,7 @@
     renderAlerts(); renderList();
     if (!$("viewDashboard").hidden) renderDashboard();
     if (!$("viewValue").hidden) renderStockValue();
+    renderCountBanner(); if (!$("viewCount").hidden) renderCountSafe();
     const pendingCount = dispatchRequests.filter(r => (r.status === "pending" && canReviewDispatch(r)) || needsRevisionReview(r.id)).length;
     $("pendingBadge").textContent = pendingCount ? `(${pendingCount})` : "";
     const invoiceWaitingCount = unresolvedInvoiceLines().length;

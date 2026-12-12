@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+await import("../stock-count.js");
+const SC = globalThis.SWEEO_STOCK_COUNT;
+
+const items = [{ id: "A", model: "LKM-A", code: "1", loc: "R1" }, { id: "B", model: "LKM-B", code: "2" }, { id: "C", model: "Panel", code: "3", loc: "R2" }];
+const bal = { A: 12, B: 7, C: 5 };
+const lines = [{ item_id: "A", counted_qty: 14, counted_by: "u1", counted_at: "2026-12-12T07:00:00Z" }, { item_id: "B", counted_qty: 7, counted_by: "u2", counted_at: "2026-12-12T07:05:00Z" }];
+
+test("roles", () => {
+  for (const r of ["warehouse", "admin", "owner", "founder"]) assert.ok(SC.canCount(r));
+  for (const r of ["auditor", "visitor", "", undefined]) assert.ok(!SC.canCount(r));
+  assert.ok(!SC.canConfirm("warehouse")); for (const r of ["admin", "owner", "founder"]) assert.ok(SC.canConfirm(r));
+});
+
+test("summarize counts, differences and the uncounted", () => {
+  const s = SC.summarize(items, id => bal[id], lines);
+  assert.equal(s.total, 3); assert.equal(s.counted, 2); assert.equal(s.todo, 1);
+  assert.equal(s.diffItems, 1); assert.equal(s.plus, 2); assert.equal(s.minus, 0);
+  const c = s.rows.find(r => r.item.id === "C"); assert.equal(c.counted, null); assert.equal(c.diff, null);
+  const s2 = SC.summarize(items, id => bal[id], [...lines, { item_id: "C", counted_qty: 0 }]);
+  assert.equal(s2.minus, 5); assert.equal(s2.diffItems, 2);
+});
+
+test("applied rounds use the stored system quantity", () => {
+  const s = SC.summarize(items, () => 999, [{ item_id: "A", counted_qty: 14, system_qty: "12" }]);
+  assert.equal(s.rows[0].bal, 12); assert.equal(s.rows[0].diff, 2);
+});
+
+test("filter rows", () => {
+  const s = SC.summarize(items, id => bal[id], lines);
+  assert.deepEqual(SC.filterRows(s.rows, { filter: "todo" }).map(r => r.item.id), ["C"]);
+  assert.deepEqual(SC.filterRows(s.rows, { filter: "done" }).map(r => r.item.id), ["A", "B"]);
+  assert.deepEqual(SC.filterRows(s.rows, { filter: "diff" }).map(r => r.item.id), ["A"]);
+  assert.deepEqual(SC.filterRows(s.rows, { query: "r2" }).map(r => r.item.id), ["C"]);
+  assert.deepEqual(SC.filterRows(s.rows, { query: "lkm 2" }).map(r => r.item.id), ["B"]);
+});
+
+test("parse quantities", () => {
+  assert.equal(SC.parseQty(""), null); assert.equal(SC.parseQty("  "), null);
+  assert.equal(SC.parseQty("0"), 0); assert.equal(SC.parseQty("1,250"), 1250); assert.equal(SC.parseQty(" 12 "), 12);
+  for (const bad of ["-1", "1.5", "abc", "12a", "999999999999"]) assert.equal(SC.parseQty(bad), undefined, bad);
+});
+
+test("CSV export", () => {
+  const s = SC.summarize(items, id => bal[id], lines);
+  const csv = SC.toCsv(s.rows, id => ({ u1: "Somchai, W" })[id] || "");
+  assert.ok(csv.startsWith("﻿รหัส,รุ่น"));
+  const rows = csv.slice(1).split("\r\n");
+  assert.equal(rows.length, 4);
+  assert.equal(rows[1], '1,LKM-A,,R1,12,14,2,"Somchai, W",2026-12-12 07:00');
+  assert.equal(rows[3], "3,Panel,,R2,5,,,,");
+});
+
+test("app wiring", async () => {
+  const [app, html, sw, sql] = await Promise.all(["app.js", "index.html", "sw.js", "supabase/41_stock_count.sql"].map(f => readFile(new URL("../" + f, import.meta.url), "utf8")));
+  assert.match(html, /<script src="stock-count\.js\?v=1"><\/script>\s*<script src="app\.js/);
+  assert.ok(sw.includes('"./stock-count.js?v=1"'));
+  assert.match(app, /\$\("tabCount"\)\.hidden = !SC\.canCount\(currentRole\)/);
+  for (const rpc of ["open_stock_count", "set_stock_count_line", "apply_stock_count", "cancel_stock_count"]) {
+    assert.ok(app.includes(`sb.rpc("${rpc}"`), rpc);
+    assert.match(sql, new RegExp(`grant execute on function public\\.${rpc}\\(`), rpc);
+  }
+  assert.match(sql, /create trigger movements_stock_count_lock before insert or update on public\.movements/);
+  assert.match(sql, /create trigger items_stock_count_lock before insert or update of opening on public\.items/);
+  assert.match(sql, /stock_counts_one_open on public\.stock_counts \(\(true\)\) where status = 'open'/);
+  assert.doesNotMatch(sql, /grant (insert|update|delete)/i);
+});

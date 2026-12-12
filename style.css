@@ -434,3 +434,22 @@ body.delivery-note-open{overflow:hidden}
 .return-line{display:grid;grid-template-columns:minmax(0,1fr) 90px;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .return-line span{display:flex;flex-direction:column;min-width:0}.return-line small{color:var(--muted);font-size:.78rem}
 .return-line input{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);text-align:right;width:100%}
+/* Stock count rounds (migration 41) */
+.count-banner{background:var(--amber-soft);border:1px solid var(--amber);color:var(--ink);font-weight:600;cursor:pointer}
+.count-warn{background:var(--amber-soft);border:1px solid var(--amber);border-radius:12px;padding:10px 12px;font-size:.9rem;margin:0 0 12px}
+.count-empty{color:var(--muted);padding:18px 0}
+.count-actions-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0}
+#countFilters{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 8px}
+#countFilters .chip{flex:0 0 auto;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:.85rem;cursor:pointer}
+#countFilters .chip.active{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
+.count-table{display:flex;flex-direction:column;gap:6px}
+.count-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,.8fr) minmax(96px,1fr) minmax(0,.8fr) minmax(0,1.1fr);gap:8px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.count-row.done{border-left:4px solid var(--green)}
+.count-row.off{border-left:4px solid var(--amber)}
+.count-input{display:flex;flex-direction:column}.count-input small{color:var(--muted);font-size:.72rem}
+.count-input input{width:100%;padding:9px 10px;border:2px solid var(--line);border-radius:10px;background:var(--bg);font-size:1.05rem;font-variant-numeric:tabular-nums;text-align:right}
+.count-input input:focus{border-color:var(--brand);outline:none}.count-input input[aria-invalid="true"]{border-color:var(--red)}
+.count-status{color:var(--muted);font-size:.76rem;text-align:right}
+.count-history-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.count-history-row span{display:flex;flex-direction:column}.count-history-row small{color:var(--muted);font-size:.8rem}
+@media (max-width:640px){.count-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.count-row .value-name{grid-column:1/-1}.count-row .value-cell,.count-status{text-align:left}}

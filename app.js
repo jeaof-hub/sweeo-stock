@@ -141,6 +141,14 @@
     const rows = await fetchAll(() => sb.rpc("public_stock").order("id"), signal);
     items = new Map(rows.map(r => [r.id, r])); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; moreStockChanges = false;
   }
+  // Stock counter (migration 42): only the item list without quantities and the open count round.
+  async function loadCounter(signal) {
+    const rows = await withSignal(sb.rpc("stock_count_items"), signal);
+    if (rows.error) throw rows.error;
+    items = new Map((rows.data || []).map(r => [r.id, { ...r, count_bal: Number(r.bal) || 0 }])); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; moreStockChanges = false;
+    staffNames = {};
+    await loadStockCount(signal);
+  }
   async function loadMember(signal) {
     const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions, customerRows, aliasRows, costRows, demandRows, returnRows] = await Promise.all([
       fetchAll(() => sb.from("items").select("*").eq("active", true).order("id"), signal),
@@ -192,7 +200,7 @@
   }
   const reloadCoordinator = window.SWEEO_REALTIME_LIFECYCLE.createReloadCoordinator({
     timeoutMs: 20000,
-    task: async signal => { if (mode === "member") await loadMember(signal); else await loadVisitor(signal); },
+    task: async signal => { if (mode === "member") await loadMember(signal); else if (mode === "counter") await loadCounter(signal); else await loadVisitor(signal); },
     onSuccess: () => {
       renderAll();
       lastUpdated = new Date();
@@ -201,26 +209,27 @@
     onError: err => {
       if (!items.size) fatal("โหลดข้อมูลไม่สำเร็จ", dbErr(err).replace("บันทึกไม่สำเร็จ: ", "") + "  รีเฟรชหน้าแล้วลองใหม่");
       else $("status").textContent = "โหลดไม่สำเร็จ ลองใหม่";
-      if (navigator.onLine && mode === "member" && channelStatus !== "joined") setConnectionState("reconnecting");
+      if (navigator.onLine && isLive() && channelStatus !== "joined") setConnectionState("reconnecting");
     }
   });
   function reload() { return reloadCoordinator.request(); }
+  const isLive = () => mode === "member" || mode === "counter";
   function setConnectionState(state) {
     const el = $("connectionState");
     if (!navigator.onLine) state = "offline";
     el.className = `connection ${state}`;
-    el.querySelector("span").textContent = state === "connected" ? (mode === "member" ? "เรียลไทม์ปกติ" : "ออนไลน์") : state === "offline" ? "ออฟไลน์" : "กำลังเชื่อมต่อใหม่";
+    el.querySelector("span").textContent = state === "connected" ? (isLive() ? "เรียลไทม์ปกติ" : "ออนไลน์") : state === "offline" ? "ออฟไลน์" : "กำลังเชื่อมต่อใหม่";
   }
   const scheduleReload = () => { clearTimeout(reloadTimer); reloadTimer = setTimeout(reload, 700); };
   function clearReconnect() { clearTimeout(reconnectTimer); reconnectTimer = null; }
   function scheduleReconnect() {
     clearReconnect();
-    if (mode !== "member" || document.visibilityState === "hidden" || !navigator.onLine) return;
+    if (!isLive() || document.visibilityState === "hidden" || !navigator.onLine) return;
     const delay = window.SWEEO_REALTIME_LIFECYCLE.reconnectDelay(reconnectAttempt++);
     reconnectTimer = setTimeout(() => subscribe(true), delay);
   }
   function subscribe(force = false) {
-    if (mode !== "member" || !navigator.onLine) { setConnectionState("offline"); return; }
+    if (!isLive() || !navigator.onLine) { setConnectionState("offline"); return; }
     if (!force && channel && ["joining", "joined"].includes(channelStatus)) return;
     unsubscribe(false);
     channelStatus = "joining"; setConnectionState("reconnecting");
@@ -262,7 +271,7 @@
   }
   function resumeApp() {
     if (document.visibilityState === "hidden") return;
-    if (mode === "member" && channelStatus !== "joined") subscribe();
+    if (isLive() && channelStatus !== "joined") subscribe();
     reload(); startPolling();
   }
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") stopPolling(); else resumeApp(); });
@@ -270,7 +279,7 @@
   window.addEventListener("focus", resumeApp);
   window.addEventListener("online", () => { setConnectionState("reconnecting"); resumeApp(); });
   window.addEventListener("offline", () => { unsubscribe(false); stopPolling(); setConnectionState("offline"); });
-  $("refreshBtn").onclick = () => { if (mode === "member" && channelStatus !== "joined") subscribe(); reload(); };
+  $("refreshBtn").onclick = () => { if (isLive() && channelStatus !== "joined") subscribe(); reload(); };
 
   /* ---------- auth / mode ---------- */
   async function applySession(s) {
@@ -289,12 +298,12 @@
     if (currentRole === "viewer") currentRole = "auditor";
     if (currentRole === "sales") currentRole = "auditor";
     if (currentRole === "manager") currentRole = "admin";
-    mode = ["founder", "owner", "admin", "warehouse", "auditor"].includes(currentRole) ? "member" : "visitor";
+    mode = ["founder", "owner", "admin", "warehouse", "auditor"].includes(currentRole) ? "member" : currentRole === "counter" ? "counter" : "visitor";
     const isMember = mode === "member";
     $("loginBtn").hidden = !!s; $("visitorManualBtn").hidden = !!s; $("userMenu").hidden = !s;
     $("meEmail").textContent = s ? `${s.user.email}${ownUsername ? ` · @${ownUsername}` : ""}` : "";
-    $("roleBadge").textContent = { founder: "ผู้ก่อตั้ง", owner: "เจ้าของ", admin: "แอดมิน", warehouse: "คลังสินค้า", auditor: "ผู้บริหาร" }[currentRole] || "ผู้เยี่ยมชม";
-    $("roleBadge").classList.toggle("staff", isMember);
+    $("roleBadge").textContent = { founder: "ผู้ก่อตั้ง", owner: "เจ้าของ", admin: "แอดมิน", warehouse: "คลังสินค้า", auditor: "ผู้บริหาร", counter: "ผู้ตรวจนับ" }[currentRole] || "ผู้เยี่ยมชม";
+    $("roleBadge").classList.toggle("staff", isMember || mode === "counter");
     $("roleBadge").classList.toggle("founder", canManageUsers());
     $("tabs").hidden = !isMember; $("actions").hidden = !canRecord(); $("newItemBtn").hidden = !canManageStock();
     $("outBtn").hidden = !canDispatch(); $("inBtn").hidden = !canReceive();
@@ -313,7 +322,12 @@
     document.querySelectorAll("[data-member]").forEach(o => { o.hidden = !isMember; o.disabled = !isMember; });
     if (!isMember && ["avgDesc", "cover"].includes($("fSort").value)) $("fSort").value = "order";
     const b = $("banner");
-    if (s && !isMember) { b.hidden = false; b.textContent = "บัญชีนี้ยังไม่ได้รับสิทธิ์ ติดต่อผู้ก่อตั้ง"; }
+    ["tabDashboard", "tabStock", "tabLog"].forEach(id => { $(id).hidden = false; });
+    if (mode === "counter") {   // counters see only the count tab
+      $("tabs").hidden = false; $("alerts").hidden = true;
+      document.querySelectorAll("#tabs .tab").forEach(tab => { tab.hidden = tab.id !== "tabCount"; });
+    }
+    if (s && !isMember && mode !== "counter") { b.hidden = false; b.textContent = "บัญชีนี้ยังไม่ได้รับสิทธิ์ ติดต่อผู้ก่อตั้ง"; }
     else b.hidden = true;
     manualController?.refresh();
     if (invitePending && s) {
@@ -323,7 +337,8 @@
       $("pw1").value = ""; $("pw2").value = ""; $("pwMsg").textContent = "";
       openDlg($("dPw"));
     }
-    if (!isMember || !canManageStock() && !$("viewAudit").hidden || !canManageUsers() && !$("viewChanges").hidden || !canManageInvoices() && !$("viewInvoices").hidden || !dispatchView.canSeeDeliveryNotes(currentRole) && !$("viewDeliveryNotes").hidden || !priceView.canSeePrices(currentRole) && (!$("viewPrices").hidden || !$("viewValue").hidden) || !SC.canCount(currentRole) && !$("viewCount").hidden) setTab("stock");
+    if (mode === "counter") setTab("count");
+    else if (!isMember || !canManageStock() && !$("viewAudit").hidden || !canManageUsers() && !$("viewChanges").hidden || !canManageInvoices() && !$("viewInvoices").hidden || !dispatchView.canSeeDeliveryNotes(currentRole) && !$("viewDeliveryNotes").hidden || !priceView.canSeePrices(currentRole) && (!$("viewPrices").hidden || !$("viewValue").hidden) || !SC.canCount(currentRole) && !$("viewCount").hidden) setTab("stock");
     items = new Map(); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; priceRows = null; priceCategory = ""; itemCosts = []; stockCount = null; stockCountLines = []; stockCountHistory = []; $("countBanner").hidden = true; $("countList").innerHTML = ""; $("valueList").innerHTML = ""; $("valueQuery").value = ""; $("priceList").innerHTML = ""; $("priceChips").innerHTML = ""; $("priceCount").textContent = ""; $("priceQuery").value = ""; dispatchRequests = []; dispatchLines = []; dispatchAdditions = []; pendingByItem = new Map(); moreStockChanges = false; statusFilter = "";
     $("list").innerHTML = `<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>`;
     await reload();
@@ -332,7 +347,7 @@
       if (canManageUsers()) refreshLineQuota();
       openLineDeepLink();
     } else $("lineQuotaBanner").hidden = true;
-    if (isMember) subscribe(); else { unsubscribe(); setConnectionState(navigator.onLine ? "connected" : "offline"); }
+    if (isMember || mode === "counter") subscribe(); else { unsubscribe(); setConnectionState(navigator.onLine ? "connected" : "offline"); }
     startPolling();
   }
 
@@ -508,6 +523,7 @@
             <option value="warehouse"${["warehouse", "editor"].includes(u.role) ? " selected" : ""}>คลังสินค้า</option>
             <option value="admin"${["admin", "manager"].includes(u.role) ? " selected" : ""}>แอดมิน</option>
             <option value="owner"${u.role === "owner" ? " selected" : ""}>เจ้าของ</option>
+            <option value="counter"${u.role === "counter" ? " selected" : ""}>ผู้ตรวจนับ</option>
           </select></label>
           <label>สถานะ <select class="user-active" aria-label="สถานะของ ${esc(u.email)}">
             <option value="true"${u.is_active ? " selected" : ""}>ใช้งาน</option>
@@ -824,8 +840,9 @@
   }
   $("countBanner").addEventListener("click", () => { if (SC.canCount(currentRole)) setTab("count"); });
   const countItems = () => [...items.values()].sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || String(a.id).localeCompare(String(b.id)));
-  const countSummary = () => SC.summarize(countItems(), id => calc.get(id)?.bal || 0, stockCountLines);
-  const countWho = l => l ? `${staffNames[l.counted_by] || "–"} ${new Date(l.counted_at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}` : t("ยังไม่นับ");
+  const countBal = id => items.get(id)?.count_bal ?? calc.get(id)?.bal ?? 0;   // counters get the balance from stock_count_items()
+  const countSummary = () => SC.summarize(countItems(), countBal, stockCountLines);
+  const countWho = l => l ? `${staffNames[l.counted_by] ? staffNames[l.counted_by] + " " : ""}${new Date(l.counted_at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}` : t("ยังไม่นับ");
   const signed = n => (n > 0 ? "+" : "") + fmt(n);
   function renderCountSafe() {
     if ($("countList").contains(document.activeElement)) { countRenderPending = true; renderCountCards(); return; }
@@ -833,9 +850,9 @@
   }
   function renderCountCards() {
     if (!stockCount) return;
-    const s = countSummary(), confirmer = SC.canConfirm(currentRole);
+    const s = countSummary();
     $("countCards").innerHTML = `<div class="value-card"><small>${esc(t("นับแล้ว"))}</small><b>${fmt(s.counted)} / ${fmt(s.total)}</b><span>${esc(t(`ยังไม่นับ ${fmt(s.todo)} รายการ`))}</span></div>` +
-      (confirmer ? `<div class="value-card${s.diffItems ? " warn" : ""}"><small>${esc(t("ไม่ตรงระบบ"))}</small><b>${fmt(s.diffItems)}</b><span>${esc(t(`เพิ่ม ${fmt(s.plus)} / ลด ${fmt(s.minus)} ชิ้น`))}</span></div>` : "");
+      `<div class="value-card${s.diffItems ? " warn" : ""}"><small>${esc(t("ไม่ตรงระบบ"))}</small><b>${fmt(s.diffItems)}</b><span>${esc(t(`เพิ่ม ${fmt(s.plus)} / ลด ${fmt(s.minus)} ชิ้น`))}</span></div>`;
     return s;
   }
   function renderCount() {
@@ -850,17 +867,16 @@
     renderCountHistory();
     if (!open) { $("countSource").textContent = ""; if (!$("countDate").value) $("countDate").value = today(); return; }
     $("countSource").textContent = t(`${open.title} · วันที่นับ ${thDate(open.count_date)} · เปิดโดย ${staffNames[open.opened_by] || "–"}`);
-    if (!confirmer && countFilter === "diff") countFilter = "all";
     const s = renderCountCards();
     document.querySelectorAll("[data-count-filter]").forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.countFilter === countFilter)); b.classList.toggle("active", b.dataset.countFilter === countFilter); });
-    document.querySelectorAll("[data-count-confirmer]").forEach(b => { b.hidden = !confirmer; });
     const rows = SC.filterRows(s.rows, { query: $("countQuery").value, filter: countFilter });
     $("countCount").textContent = t(`แสดง ${fmt(rows.length)} รายการ`);
-    $("countList").innerHTML = rows.length ? `<div class="count-table">${rows.slice(0, 300).map(r => `<div class="count-row${r.line ? " done" : ""}${confirmer && r.line && r.diff ? " off" : ""}" data-count-row="${esc(r.item.id)}">
+    $("countList").innerHTML = rows.length ? `<div class="count-table">${rows.slice(0, 300).map(r => `<div class="count-row${r.line ? " done" : ""}${r.line && r.diff ? " off" : ""}" data-count-row="${esc(r.item.id)}">
       <span class="value-name" data-no-translate><b>${esc(r.item.model || r.item.code || "–")}</b><small>${esc([r.item.code, r.item.loc, r.item.dept].filter(Boolean).join(" · "))}</small></span>
-      ${confirmer ? `<span class="value-cell"><small>${esc(t("ในระบบ"))}</small>${fmt(r.bal)}</span>` : ""}
+      <span class="value-cell"><small>${esc(t("ในระบบ"))}</small>${fmt(r.bal)}</span>
+      <button class="count-match${r.line && r.diff === 0 ? " on" : ""}" type="button" data-count-match="${esc(r.item.id)}" aria-pressed="${r.line && r.diff === 0}"${SC.matchQty(r.bal) === null ? " disabled" : ""} aria-label="${esc(t("ตรงกับระบบ"))} ${esc(r.item.model || r.item.code || "")}">✓ ${esc(t("ตรง"))}</button>
       <label class="count-input"><small>${esc(t("นับได้"))}</small><input type="text" inputmode="numeric" autocomplete="off" enterkeyhint="next" data-count-qty="${esc(r.item.id)}" value="${r.counted ?? ""}" aria-label="${esc(t("จำนวนที่นับได้"))} ${esc(r.item.model || r.item.code || "")}"></label>
-      ${confirmer ? `<span class="value-cell strong" data-count-diff><small>${esc(t("ส่วนต่าง"))}</small>${r.line ? signed(r.diff) : "–"}</span>` : ""}
+      <span class="value-cell strong" data-count-diff><small>${esc(t("ส่วนต่าง"))}</small>${r.line ? signed(r.diff) : "–"}</span>
       <small class="count-status" data-count-status>${esc(countWho(r.line))}</small></div>`).join("")}</div>${rows.length > 300 ? `<p class="count">${esc(t("แสดง 300 รายการแรก พิมพ์คำค้นหาเพื่อกรองให้แคบลง"))}</p>` : ""}`
       : `<div class="state"><p>${esc(t("ไม่พบรายการ"))}</p></div>`;
   }
@@ -884,13 +900,20 @@
     if (saved) stockCountLines.push(saved);
     if (row) {
       row.classList.toggle("done", !!saved);
-      const bal = calc.get(id)?.bal || 0, diffCell = row.querySelector("[data-count-diff]");
-      row.classList.toggle("off", !!saved && SC.canConfirm(currentRole) && q !== bal);
+      const bal = countBal(id), diffCell = row.querySelector("[data-count-diff]"), match = row.querySelector("[data-count-match]");
+      row.classList.toggle("off", !!saved && q !== bal);
+      if (match) { match.classList.toggle("on", !!saved && q === bal); match.setAttribute("aria-pressed", String(!!saved && q === bal)); }
       if (diffCell) diffCell.lastChild.textContent = saved ? signed(q - bal) : "–";
       if (status) status.textContent = countWho(saved);
     }
     renderCountCards();
   }
+  $("countList").addEventListener("click", e => {
+    const b = e.target.closest("[data-count-match]"); if (!b || b.disabled) return;
+    const input = $("countList").querySelector(`[data-count-qty="${CSS.escape(b.dataset.countMatch)}"]`);
+    const q = SC.matchQty(countBal(b.dataset.countMatch)); if (!input || q === null) return;
+    input.value = String(q); saveCountInput(input);
+  });
   $("countList").addEventListener("change", e => { const i = e.target.closest("[data-count-qty]"); if (i) saveCountInput(i); });
   $("countList").addEventListener("keydown", e => {
     const i = e.target.closest("[data-count-qty]"); if (!i || e.key !== "Enter") return;
@@ -933,7 +956,7 @@
     toast(t("ยกเลิกรอบนับแล้ว")); await loadStockCount(); renderCountBanner(); renderCount();
   };
   function downloadCountCsv(round, lines) {
-    const csv = SC.toCsv(SC.summarize(countItems(), id => calc.get(id)?.bal || 0, lines).rows, id => staffNames[id] || "");
+    const csv = SC.toCsv(SC.summarize(countItems(), countBal, lines).rows, id => staffNames[id] || "");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     a.download = `stock-count-${String(round.count_date).slice(0, 10)}.csv`;
@@ -2010,7 +2033,7 @@
       session = s;
       setTimeout(() => {
         if (s?.access_token) sb.realtime.setAuth(s.access_token);
-        if (mode === "member" && channelStatus !== "joined" && document.visibilityState !== "hidden") subscribe();
+        if (isLive() && channelStatus !== "joined" && document.visibilityState !== "hidden") subscribe();
       }, 0);
       return;
     }

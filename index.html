@@ -175,7 +175,7 @@
         <button class="chip" type="button" data-count-filter="all" aria-pressed="true">ทั้งหมด</button>
         <button class="chip" type="button" data-count-filter="todo" aria-pressed="false">ยังไม่นับ</button>
         <button class="chip" type="button" data-count-filter="done" aria-pressed="false">นับแล้ว</button>
-        <button class="chip" type="button" data-count-filter="diff" aria-pressed="false" data-count-confirmer>ไม่ตรงระบบ</button>
+        <button class="chip" type="button" data-count-filter="diff" aria-pressed="false">ไม่ตรงระบบ</button>
       </div>
       <p class="count" id="countCount"></p>
       <div id="countList" aria-live="polite"></div>
@@ -237,7 +237,7 @@
         <div class="f"><label for="uName">ชื่อที่แสดง</label><input id="uName" maxlength="100" required autocomplete="off"></div>
         <div class="f"><label for="uEmail">อีเมล</label><input id="uEmail" type="email" required autocomplete="off"></div>
         <div class="f full"><label for="uUsername">ชื่อผู้ใช้ (3–32 ตัวอักษรอังกฤษ/ตัวเลข)</label><input id="uUsername" minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._-]{1,30}[A-Za-z0-9]" autocapitalize="none" spellcheck="false" required autocomplete="off"></div>
-        <div class="f full"><label for="uRole">สิทธิ์</label><select id="uRole"><option value="auditor">ผู้บริหาร</option><option value="warehouse">คลังสินค้า</option><option value="admin">แอดมิน</option><option value="owner">เจ้าของ</option></select></div>
+        <div class="f full"><label for="uRole">สิทธิ์</label><select id="uRole"><option value="auditor">ผู้บริหาร</option><option value="warehouse">คลังสินค้า</option><option value="admin">แอดมิน</option><option value="owner">เจ้าของ</option><option value="counter">ผู้ตรวจนับ</option></select></div>
         <div class="f"><label for="uPw1">รหัสผ่านเริ่มต้น (8–128 ตัวอักษร)</label><input id="uPw1" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></div>
         <div class="f"><label for="uPw2">ยืนยันรหัสผ่าน</label><input id="uPw2" type="password" minlength="8" maxlength="128" required autocomplete="new-password"></div>
       </div>
@@ -443,8 +443,8 @@
 <datalist id="invoiceCustomerList"></datalist>
 <datalist id="endCustList"></datalist>
 
-<script src="i18n-zh-TW.js?v=stock-count-1"></script>
-<script src="i18n.js?v=stock-count-1"></script>
+<script src="i18n-zh-TW.js?v=counter-1"></script>
+<script src="i18n.js?v=counter-1"></script>
 <script src="pwa.js?v=1"></script>
 <script src="delivery-note.js?v=end-customer-1"></script>
 <script src="delivery-pdf.js?v=1"></script>
@@ -455,7 +455,7 @@
 <script src="price-list.js?v=1"></script>
 <script src="customers.js?v=1"></script>
 <script src="stock-value.js?v=1"></script>
-<script src="stock-count.js?v=1"></script>
-<script src="app.js?v=stock-count-1"></script>
+<script src="stock-count.js?v=2"></script>
+<script src="app.js?v=counter-1"></script>
 </body>
 </html>

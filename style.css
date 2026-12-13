@@ -443,7 +443,7 @@ body.delivery-note-open{overflow:hidden}
 #countFilters .chip{flex:0 0 auto;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:.85rem;cursor:pointer}
 #countFilters .chip.active{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
 .count-table{display:flex;flex-direction:column;gap:6px}
-.count-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,.8fr) minmax(96px,1fr) minmax(0,.8fr) minmax(0,1.1fr);gap:8px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.count-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,.8fr) auto minmax(96px,1fr) minmax(0,.8fr) minmax(0,1.1fr);gap:8px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .count-row.done{border-left:4px solid var(--green)}
 .count-row.off{border-left:4px solid var(--amber)}
 .count-input{display:flex;flex-direction:column}.count-input small{color:var(--muted);font-size:.72rem}
@@ -452,4 +452,6 @@ body.delivery-note-open{overflow:hidden}
 .count-status{color:var(--muted);font-size:.76rem;text-align:right}
 .count-history-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .count-history-row span{display:flex;flex-direction:column}.count-history-row small{color:var(--muted);font-size:.8rem}
-@media (max-width:640px){.count-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.count-row .value-name{grid-column:1/-1}.count-row .value-cell,.count-status{text-align:left}}
+@media (max-width:640px){.count-row{grid-template-columns:minmax(0,.9fr) auto minmax(0,1.1fr)}.count-row [data-count-diff],.count-row .count-status{grid-column:span 1}.count-row .value-name{grid-column:1/-1}.count-row .value-cell,.count-status{text-align:left}}
+.count-match{border:2px solid var(--line);background:var(--surface);color:var(--ink);border-radius:10px;padding:9px 12px;font:inherit;font-weight:600;white-space:nowrap;cursor:pointer;align-self:end}
+.count-match.on{background:var(--green);border-color:var(--green);color:var(--bg)}.count-match:disabled{opacity:.4;cursor:not-allowed}

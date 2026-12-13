@@ -1,7 +1,7 @@
 /* Stock count rounds (migration 41). Pure helpers; the database enforces who may count, confirm and the stock lock. */
 (function (root) {
   "use strict";
-  const COUNTERS = ["warehouse", "admin", "owner", "founder"];
+  const COUNTERS = ["counter", "warehouse", "admin", "owner", "founder"];   // counter = ผู้ตรวจนับ (migration 42)
   const CONFIRMERS = ["admin", "owner", "founder"];
   const canCount = role => COUNTERS.includes(role);
   const canConfirm = role => CONFIRMERS.includes(role);
@@ -54,5 +54,8 @@
     return "﻿" + [head, ...body].map(row => row.map(csvCell).join(",")).join("\r\n");
   }
 
-  root.SWEEO_STOCK_COUNT = { canCount, canConfirm, summarize, filterRows, parseQty, toCsv };
+  // Quantity the "✓ ตรง" button fills in: the system balance, only when it is a whole number 0 or more.
+  const matchQty = bal => { const n = Number(bal); return Number.isInteger(n) && n >= 0 ? n : null; };
+
+  root.SWEEO_STOCK_COUNT = { canCount, canConfirm, summarize, filterRows, parseQty, toCsv, matchQty };
 })(typeof window === "undefined" ? globalThis : window);

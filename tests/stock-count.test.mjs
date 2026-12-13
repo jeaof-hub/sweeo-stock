@@ -9,9 +9,9 @@ const bal = { A: 12, B: 7, C: 5 };
 const lines = [{ item_id: "A", counted_qty: 14, counted_by: "u1", counted_at: "2026-12-12T07:00:00Z" }, { item_id: "B", counted_qty: 7, counted_by: "u2", counted_at: "2026-12-12T07:05:00Z" }];
 
 test("roles", () => {
-  for (const r of ["warehouse", "admin", "owner", "founder"]) assert.ok(SC.canCount(r));
+  for (const r of ["counter", "warehouse", "admin", "owner", "founder"]) assert.ok(SC.canCount(r));
   for (const r of ["auditor", "visitor", "", undefined]) assert.ok(!SC.canCount(r));
-  assert.ok(!SC.canConfirm("warehouse")); for (const r of ["admin", "owner", "founder"]) assert.ok(SC.canConfirm(r));
+  assert.ok(!SC.canConfirm("warehouse")); assert.ok(!SC.canConfirm("counter")); for (const r of ["admin", "owner", "founder"]) assert.ok(SC.canConfirm(r));
 });
 
 test("summarize counts, differences and the uncounted", () => {
@@ -55,8 +55,8 @@ test("CSV export", () => {
 
 test("app wiring", async () => {
   const [app, html, sw, sql] = await Promise.all(["app.js", "index.html", "sw.js", "supabase/41_stock_count.sql"].map(f => readFile(new URL("../" + f, import.meta.url), "utf8")));
-  assert.match(html, /<script src="stock-count\.js\?v=1"><\/script>\s*<script src="app\.js/);
-  assert.ok(sw.includes('"./stock-count.js?v=1"'));
+  assert.match(html, /<script src="stock-count\.js\?v=2"><\/script>\s*<script src="app\.js/);
+  assert.ok(sw.includes('"./stock-count.js?v=2"'));
   assert.match(app, /\$\("tabCount"\)\.hidden = !SC\.canCount\(currentRole\)/);
   for (const rpc of ["open_stock_count", "set_stock_count_line", "apply_stock_count", "cancel_stock_count"]) {
     assert.ok(app.includes(`sb.rpc("${rpc}"`), rpc);
@@ -66,4 +66,9 @@ test("app wiring", async () => {
   assert.match(sql, /create trigger items_stock_count_lock before insert or update of opening on public\.items/);
   assert.match(sql, /stock_counts_one_open on public\.stock_counts \(\(true\)\) where status = 'open'/);
   assert.doesNotMatch(sql, /grant (insert|update|delete)/i);
+});
+
+test("tick fills the system quantity only when it is a whole number", () => {
+  assert.equal(SC.matchQty(12), 12); assert.equal(SC.matchQty("0"), 0);
+  assert.equal(SC.matchQty(2.5), null); assert.equal(SC.matchQty(-3), null); assert.equal(SC.matchQty("x"), null);
 });

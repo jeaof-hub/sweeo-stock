@@ -17,8 +17,8 @@ const mock = (role, open) => `window.testRpc=[];window.supabase={createClient(){
   stock_counts:${JSON.stringify(open ? [openRound, pastRound] : [pastRound])},stock_count_lines:${JSON.stringify(open ? lines : [])}};
  function query(data,error=null){const q={then(a,b){return Promise.resolve({data:error?null:JSON.parse(JSON.stringify(data)),error}).then(a,b)}};for(const k of ['select','eq','is','not','order','range','limit','abortSignal','lt','in'])q[k]=()=>q;return q;}
  return {
-  rpc(name,args){window.testRpc.push({name,args});const data=name==='my_role'?'${role}':name==='my_username'?'${role}':name==='staff_display_names'?[{user_id:'u-warehouse',name:'Wichai'},{user_id:'u-admin',name:'Anong'},{user_id:'u-owner',name:'Boss'}]:name==='dashboard_summary'?{}:name==='apply_stock_count'?{counted:2,adjusted:2,qty_in:0,qty_out:3}:name==='open_stock_count'?'cnt-9':[];return query(data)},
-  from(name){if(${role === 'auditor' ? 'true' : 'false'}&&name.startsWith('stock_count'))return query(null,{message:'permission denied'});return query(tables[name]||[])},
+  rpc(name,args){window.testRpc.push({name,args});const data=name==='my_role'?'${role}':name==='my_username'?'${role}':name==='staff_display_names'?[{user_id:'u-warehouse',name:'Wichai'},{user_id:'u-admin',name:'Anong'},{user_id:'u-owner',name:'Boss'}]:name==='dashboard_summary'?{}:name==='apply_stock_count'?{counted:2,adjusted:2,qty_in:0,qty_out:3}:name==='open_stock_count'?'cnt-9':name==='stock_count_items'?(${role === 'counter' ? 'true' : 'false'}?tables.items.map(({id,code,model,spec,type,dept,loc,sort_order})=>({id,code,model,spec,type,dept,loc,sort_order,bal:id==='i-a'?95:id==='i-b'?10:4})):null):[];window.testRpcNames=(window.testRpcNames||[]).concat(name);return query(data)},
+  from(name){window.testFrom=(window.testFrom||[]).concat(name);if(${role === 'auditor' ? 'true' : 'false'}&&name.startsWith('stock_count'))return query(null,{message:'permission denied'});return query(tables[name]||[])},
   channel(){const c={on(){return c},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return c}};return c},removeChannel(){},realtime:{setAuth(){}},
   auth:{onAuthStateChange(cb){setTimeout(()=>cb('INITIAL_SESSION',{access_token:'t',user:{id:'u-${role}',email:'${role}@example.test'}}),0)},signOut(){return Promise.resolve()},getSession(){return Promise.resolve({data:{session:{access_token:'t'}},error:null})}}
  };
@@ -46,10 +46,16 @@ async function open(browser, role, isOpen, lang) {
    await page.waitForSelector('#viewCount:not([hidden])');
    assert.equal(await page.locator('#countOpenBox').isVisible(), false);
    assert.equal(await page.locator('#countConfirmBar').isVisible(), false);
-   assert.equal(await page.locator('[data-count-filter="diff"]').isVisible(), false);
-   assert.equal(await page.locator('[data-count-diff]').count(), 0, 'warehouse sees no difference');
-   assert.doesNotMatch(await page.locator('#countList').innerText(), /ในระบบ/);
-   assert.match(await page.locator('#countCards').innerText(), /1 \/ 3/);
+   assert.equal(await page.locator('[data-count-filter="diff"]').isVisible(), true);
+   assert.match(await page.locator('[data-count-row="i-a"]').innerText(), /ในระบบ\s*95/, 'counting shows the system quantity');
+   await page.click('[data-count-match="i-c"]');
+   await page.waitForFunction(() => testRpc.some(c => c.name === 'set_stock_count_line' && c.args.p_item === 'i-c'));
+   assert.equal(await page.evaluate(() => testRpc.find(c => c.args?.p_item === 'i-c').args.p_qty), 4, 'tick saves the system quantity');
+   assert.equal(await page.locator('[data-count-qty="i-c"]').inputValue(), '4');
+   assert.equal(await page.locator('[data-count-match="i-c"]').getAttribute('aria-pressed'), 'true');
+   await page.evaluate(() => { window.testRpc = []; });
+   assert.match(await page.locator('#countCards').innerText(), /2 \/ 3/);
+   assert.equal(await page.locator('[data-count-match="i-b"]').getAttribute('aria-pressed'), 'false');
    assert.equal(await page.locator('[data-count-qty="i-b"]').inputValue(), '8');
    assert.match(await page.locator('[data-count-row="i-b"] [data-count-status]').innerText(), /Wichai/);
    await page.fill('[data-count-qty="i-a"]', 'abc');
@@ -61,9 +67,9 @@ async function open(browser, role, isOpen, lang) {
    assert.equal(await page.evaluate(() => document.activeElement.dataset.countQty), 'i-b', 'Enter moves to the next item');
    await page.waitForFunction(() => testRpc.some(c => c.name === 'set_stock_count_line'));
    assert.deepEqual(await page.evaluate(() => testRpc.find(c => c.name === 'set_stock_count_line').args), {p_count:'cnt-1',p_item:'i-a',p_qty:1234,p_note:''});
-   await page.waitForFunction(() => /2 \/ 3/.test(document.querySelector('#countCards').innerText));
+   await page.waitForFunction(() => /3 \/ 3/.test(document.querySelector('#countCards').innerText));
    await page.click('[data-count-filter="todo"]');
-   assert.deepEqual(await page.$$eval('[data-count-row]', rs => rs.map(r => r.dataset.countRow)), ['i-c']);
+   assert.equal(await page.locator('[data-count-row]').count(), 0);
    await page.click('[data-count-filter="all"]');
    await page.fill('[data-count-qty="i-b"]', '');
    await page.locator('[data-count-qty="i-b"]').blur();
@@ -124,6 +130,32 @@ async function open(browser, role, isOpen, lang) {
    assert.equal(await page.locator('#tabCount').isVisible(), false);
    assert.equal(await page.locator('#countBanner').isVisible(), false);
    assert.deepEqual(errors, []);
+   await page.close();
+  }
+  { // stock counter (ผู้ตรวจนับ): count tab only, no quantities
+   const {page,errors} = await open(browser, 'counter', true);
+   assert.match(await page.locator('#roleBadge').innerText(), /ผู้ตรวจนับ/);
+   assert.deepEqual(await page.$$eval('#tabs .tab', ts => ts.filter(t => !t.hidden).map(t => t.id)), ['tabCount']);
+   assert.equal(await page.locator('#viewCount').isVisible(), true);
+   assert.equal(await page.locator('#outBtn').isVisible(), false);
+   assert.equal(await page.locator('#alerts').isVisible(), false);
+   assert.match(await page.locator('[data-count-row="i-a"]').innerText(), /ในระบบ\s*95/);
+   assert.match(await page.locator('[data-count-row="i-b"]').innerText(), /-2/);
+   assert.equal(await page.locator('[data-count-row]').count(), 3);
+   const used = await page.evaluate(() => ({ from: [...new Set(window.testFrom || [])].sort(), rpc: [...new Set(window.testRpcNames || [])] }));
+   assert.deepEqual(used.from, ['stock_count_lines','stock_counts'], 'counter reads only count tables');
+   assert.ok(!used.rpc.includes('dashboard_summary') && used.rpc.includes('stock_count_items'), JSON.stringify(used.rpc));
+   await page.click('[data-count-match="i-c"]');
+   await page.waitForFunction(() => testRpc.some(c => c.name === 'set_stock_count_line'));
+   assert.equal(await page.evaluate(() => testRpc.find(c => c.name === 'set_stock_count_line').args.p_qty), 4);
+   assert.match(await page.locator('[data-count-row="i-c"] [data-count-status]').innerText(), /^\d{1,2}:\d{2}/);
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
+  {
+   const {page} = await open(browser, 'counter', false);
+   assert.equal(await page.locator('#countNone').isVisible(), true);
+   assert.equal(await page.locator('#countOpenBox').isVisible(), false);
    await page.close();
   }
   { // Chinese interface

@@ -11,19 +11,22 @@
   function summarize(items, balanceOf, lines) {
     const byItem = new Map((lines || []).map(l => [l.item_id, l]));
     const rows = [];
-    let counted = 0, diffItems = 0, plus = 0, minus = 0;
+    let counted = 0, diffItems = 0, plus = 0, minus = 0, erpMismatch = 0;
     for (const it of items || []) {
       const line = byItem.get(it.id) || null;
       const bal = line && line.system_qty != null ? Number(line.system_qty) : Number(balanceOf(it.id)) || 0;
       const qty = line ? Number(line.counted_qty) : null;
       const diff = line ? qty - bal : null;
+      // ERP count list (migration 44): how far the ERP quantity is from the app's balance, to see what to count carefully.
+      const erpDiff = it.erp_qty == null ? null : Number(it.erp_qty) - bal;
+      if (erpDiff) erpMismatch++;
       if (line) {
         counted++;
         if (diff !== 0) { diffItems++; if (diff > 0) plus += diff; else minus -= diff; }
       }
-      rows.push({ item: it, bal, counted: qty, diff, line });
+      rows.push({ item: it, bal, counted: qty, diff, line, erpDiff });
     }
-    return { rows, total: rows.length, counted, todo: rows.length - counted, diffItems, plus, minus };
+    return { rows, total: rows.length, counted, todo: rows.length - counted, diffItems, plus, minus, erpMismatch };
   }
 
   // Departments present among the items, most items first. Used for the department chips.
@@ -42,7 +45,8 @@
       if (filter === "todo" && r.line) return false;
       if (filter === "done" && !r.line) return false;
       if (filter === "diff" && !(r.line && r.diff !== 0)) return false;
-      return words.every(w => [r.item.model, r.item.code, r.item.spec, r.item.dept, r.item.type, r.item.loc]
+      if (filter === "erpdiff" && !r.erpDiff) return false;
+      return words.every(w => [r.item.model, r.item.code, r.item.spec, r.item.dept, r.item.type, r.item.loc, r.item.erp_code, r.item.erp_tags]
         .some(v => String(v || "").toLowerCase().includes(w)));
     });
   }
@@ -58,9 +62,11 @@
 
   const csvCell = v => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   function toCsv(rows, nameOf = id => id) {
-    const head = ["รหัส", "รุ่น", "แผนก", "ที่เก็บ", "ยอดในระบบ", "นับได้", "ส่วนต่าง", "ผู้นับ", "เวลานับ"];
+    const erp = rows.some(r => r.item.erp_qty != null);   // round opened on the ERP count list (migration 44)
+    const head = ["รหัส", "รุ่น", "แผนก", "ที่เก็บ", "ยอดในระบบ", "นับได้", "ส่วนต่าง", "ผู้นับ", "เวลานับ", ...(erp ? ["ใบนับ ERP", "ยอด ERP", "นับได้−ERP"] : [])];
     const body = rows.map(r => [r.item.code, r.item.model, r.item.dept, r.item.loc, r.bal, r.counted ?? "", r.diff ?? "",
-      r.line ? nameOf(r.line.counted_by) : "", r.line ? String(r.line.counted_at || "").slice(0, 16).replace("T", " ") : ""]);
+      r.line ? nameOf(r.line.counted_by) : "", r.line ? String(r.line.counted_at || "").slice(0, 16).replace("T", " ") : "",
+      ...(erp ? [r.item.erp_tags || "", r.item.erp_qty ?? "", r.counted != null && r.item.erp_qty != null ? r.counted - r.item.erp_qty : ""] : [])]);
     return "﻿" + [head, ...body].map(row => row.map(csvCell).join(",")).join("\r\n");
   }
 

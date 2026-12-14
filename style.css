@@ -467,3 +467,6 @@ span.po-name{cursor:default}
 .po-form-lines{display:flex;flex-direction:column;gap:8px;margin:12px 0}
 .po-form-line{display:grid;grid-template-columns:minmax(0,1fr) 110px auto;gap:8px}
 .po-form-line input{padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;min-width:0}
+.count-erp{display:block;color:var(--info);font-size:.76rem}
+#countScope{width:100%}
+.count-erp.off{color:var(--amber);font-weight:600}

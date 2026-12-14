@@ -9,6 +9,7 @@
   if (lang === "zh-TW") document.title = "SWEEO 庫存管理";
 
   const english = {
+    "สินค้าที่จะนับ": "Items to count", "ค้นหารุ่น รหัส ที่เก็บ หรือเลขใบนับ": "Search model, code, location or tag no.", "ใบนับ": "tag", "ตรงกับแอป": "matches app", "ERP ไม่ตรงแอป": "ERP differs from app", "ควรนับให้ละเอียด": "count these carefully", "ERP ≠ แอป": "ERP ≠ app",
     "สั่งแล้ว รอของ": "Ordered, awaiting stock", "สั่งผลิตแล้ว รอของ": "Ordered from factory, awaiting stock", "บันทึกการสั่งผลิต": "Record production order", "สินค้าที่สั่งโรงงานแล้ว ระบบจะย้ายออกจาก \"ต้องสั่งผลิต\" ไปเป็น \"สั่งแล้ว รอของ\" จนกว่าจะบันทึกรับเข้า (STOCK IN) ครบ": "Items already ordered from the factory move from \"Reorder now\" to \"Ordered, awaiting stock\" until the full quantity is received (STOCK IN)", "เลข LOT": "LOT no.", "วันที่สั่ง": "Order date", "เช่น ส่ง Plan Order ทางอีเมล": "e.g. Plan Order sent by email", "+ เพิ่มสินค้า": "+ Add item", "ปิดรายการ": "Close line", "รอของ": "Awaiting stock", "รับแล้วบางส่วน": "Partly received", "เกิน 6 เดือน ยังไม่ได้รับ": "Over 6 months, not received", "รับครบแล้ว": "Fully received", "ปิดแล้ว": "Closed", "ยังไม่มีในระบบ": "not in the app yet", "ไม่มีรายการที่สั่งผลิตแล้วและรอของ": "No production orders awaiting stock", "กรุณาระบุเหตุผลที่ปิดรายการ": "Please give a reason for closing", "ปิดรายการแล้ว": "Line closed", "รุ่นหรือรหัสสินค้า (ยังไม่มีในระบบ พิมพ์ชื่อได้)": "Model or product code (type a name if not in the app)", "จำนวนที่สั่ง": "Order quantity", "ลบรายการ": "Remove line", "กรุณาเลือกสินค้าหรือพิมพ์ชื่อสินค้า": "Please choose an item or type its name", "จำนวนที่สั่งต้องเป็นจำนวนเต็มมากกว่า 0": "Order quantity must be a whole number above 0", "กรุณาใส่สินค้าอย่างน้อย 1 รายการ": "Please add at least 1 item", "บันทึกการสั่งผลิตแล้ว": "Production order recorded",
     "ตรงกับระบบ": "Matches the system", "ตรง": "Match",
     "ผู้ตรวจนับ": "Stock counter",
@@ -93,6 +94,10 @@
   });
 
   const dynamic = [
+    [/^นับตามรายการ (.+)$/, "Counting list: $1"],
+    [/^สินค้าทั้งหมดในแอป \(([\d,]+) รายการ\)$/, "All items in the app ($1)"],
+    [/^([\d,]+) รายการ$/, "$1 items"],
+    [/^ต่างจากแอป (.+)$/, "app differs by $1"],
     [/^สั่งเมื่อ (.+)$/, "Ordered $1"],
     [/^รอมาแล้ว ([\d,]+) วัน$/, "waiting $1 days"],
     [/^สั่งแล้ว รอของ ([\d,]+) ชิ้น$/, "Ordered, awaiting $1 pcs"],

@@ -55,8 +55,8 @@ test("CSV export", () => {
 
 test("app wiring", async () => {
   const [app, html, sw, sql] = await Promise.all(["app.js", "index.html", "sw.js", "supabase/41_stock_count.sql"].map(f => readFile(new URL("../" + f, import.meta.url), "utf8")));
-  assert.match(html, /<script src="stock-count\.js\?v=3"><\/script>[\s\S]*?<script src="app\.js/);
-  assert.ok(sw.includes('"./stock-count.js?v=3"'));
+  assert.match(html, /<script src="stock-count\.js\?v=4"><\/script>[\s\S]*?<script src="app\.js/);
+  assert.ok(sw.includes('"./stock-count.js?v=4"'));
   assert.match(app, /\$\("tabCount"\)\.hidden = !SC\.canCount\(currentRole\)/);
   for (const rpc of ["open_stock_count", "set_stock_count_line", "apply_stock_count", "cancel_stock_count"]) {
     assert.ok(app.includes(`sb.rpc("${rpc}"`), rpc);
@@ -93,4 +93,17 @@ test("department chips wiring: remembered per device, confirm dialog still cover
   assert.ok(app.includes('localStorage.setItem("sweeo-count-depts"'));
   assert.match(app, /\$\("countApplyBtn"\)\.onclick[\s\S]*?const s = countSummary\(\);/);
   assert.match(app, /function renderCountCards\(\) \{\s*if \(!stockCount\) return;\s*const s = countSummary\(true\);/);
+});
+
+test("ERP count list: mismatch, filter and CSV columns", () => {
+  const list = [{ id: "A", model: "LKM-A", code: "599A", erp_code: "599A", erp_qty: 15, erp_tags: "000003" }, { id: "B", model: "LKM-B", code: "599B", erp_qty: 7, erp_tags: "000004–000005" }];
+  const s = SC.summarize(list, id => ({ A: 12, B: 7 })[id], [{ item_id: "A", counted_qty: 15, counted_by: "u1", counted_at: "2026-12-20T03:00:00Z" }]);
+  assert.equal(s.erpMismatch, 1); assert.equal(s.rows[0].erpDiff, 3); assert.equal(s.rows[1].erpDiff, 0);
+  assert.deepEqual(SC.filterRows(s.rows, { filter: "erpdiff" }).map(r => r.item.id), ["A"]);
+  assert.deepEqual(SC.filterRows(s.rows, { query: "000005" }).map(r => r.item.id), ["B"]);
+  const csv = SC.toCsv(s.rows, () => "W").slice(1).split("\r\n");
+  assert.match(csv[0], /ใบนับ ERP,ยอด ERP,นับได้−ERP$/);
+  assert.equal(csv[1], "599A,LKM-A,,,12,15,3,W,2026-12-20 03:00,000003,15,0");
+  assert.equal(csv[2], "599B,LKM-B,,,7,,,,,000004–000005,7,");
+  assert.equal(SC.summarize([{ id: "Z" }], () => 1, []).erpMismatch, 0);
 });

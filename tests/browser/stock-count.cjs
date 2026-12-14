@@ -11,10 +11,12 @@ const items = [{id:'i-a',active:true,code:'C-A',model:'MODEL-A',spec:'A',type:'B
 const movements = [{id:'m-1',item_id:'i-a',kind:'out',qty:5,date:'2026-12-01'}];
 const openRound = {id:'cnt-1',title:'ตรวจนับประจำปี 2569',count_date:'2026-12-12',status:'open',opened_by:'u-admin',opened_at:'2026-12-12T01:00:00Z'};
 const pastRound = {id:'cnt-0',title:'นับกลางปี',count_date:'2026-06-30',status:'applied',opened_by:'u-admin',opened_at:'2026-06-30T01:00:00Z',closed_by:'u-owner',closed_at:'2026-06-30T09:00:00Z',adjusted_items:4};
+const lists = [{id:'lst-1',name:'ERP TH110 สิ้นปี 2569',source:'erp',created_at:'2026-12-14T09:00:00Z',stock_count_list_items:[{count:2}]}];
+const listItems = [{list_id:'lst-1',item_id:'i-b',erp_code:'C-B',erp_qty:10,erp_tags:'000002',sort_order:1},{list_id:'lst-1',item_id:'i-a',erp_code:'C-A',erp_qty:100,erp_tags:'000001',sort_order:2}];
 const lines = [{count_id:'cnt-1',item_id:'i-b',counted_qty:8,counted_by:'u-warehouse',counted_at:'2026-12-12T02:00:00Z'}];
 const mock = (role, open) => `window.testRpc=[];window.supabase={createClient(){
  const tables={items:${JSON.stringify(items)},movements:${JSON.stringify(movements)},stock_audit:[],dispatch_requests:[],dispatch_request_lines:[],dispatch_line_additions:[],invoices:[],customers:[],customer_aliases:[],dispatch_returns:[],
-  stock_counts:${JSON.stringify(open ? [openRound, pastRound] : [pastRound])},stock_count_lines:${JSON.stringify(open ? lines : [])}};
+  stock_counts:${JSON.stringify(open ? [open === 'list' ? {...openRound, list_id:'lst-1'} : openRound, pastRound] : [pastRound])},stock_count_lists:${JSON.stringify(lists)},stock_count_list_items:${JSON.stringify(listItems)},stock_count_lines:${JSON.stringify(open ? lines : [])}};
  function query(data,error=null){const q={then(a,b){return Promise.resolve({data:error?null:JSON.parse(JSON.stringify(data)),error}).then(a,b)}};for(const k of ['select','eq','is','not','order','range','limit','abortSignal','lt','in'])q[k]=()=>q;return q;}
  return {
   rpc(name,args){window.testRpc.push({name,args});const data=name==='my_role'?'${role}':name==='my_username'?'${role}':name==='staff_display_names'?[{user_id:'u-warehouse',name:'Wichai'},{user_id:'u-admin',name:'Anong'},{user_id:'u-owner',name:'Boss'}]:name==='dashboard_summary'?{}:name==='apply_stock_count'?{counted:2,adjusted:2,qty_in:0,qty_out:3}:name==='open_stock_count'?'cnt-9':name==='stock_count_items'?(${role === 'counter' ? 'true' : 'false'}?tables.items.map(({id,code,model,spec,type,dept,loc,sort_order})=>({id,code,model,spec,type,dept,loc,sort_order,bal:id==='i-a'?95:id==='i-b'?10:4})):null):[];window.testRpcNames=(window.testRpcNames||[]).concat(name);return query(data)},
@@ -114,13 +116,14 @@ async function open(browser, role, isOpen, lang) {
    await page.click('#tabCount');
    assert.equal(await page.locator('#countOpenBox').isVisible(), true);
    assert.equal(await page.locator('#countActive').isVisible(), false);
+   assert.deepEqual(await page.$$eval('#countScope option', os => os.map(o => o.textContent)), ['สินค้าทั้งหมดในแอป (3 รายการ)', 'ERP TH110 สิ้นปี 2569 (2 รายการ)']);
    assert.match(await page.locator('#countHistory').textContent(), /นับกลางปี[\s\S]*ปรับยอดแล้ว 4 รายการ · Boss/);
    await page.fill('#countTitle', 'ตรวจนับประจำปี 2569');
    await page.fill('#countDate', '2026-12-12');
    await page.click('#countOpenBtn');
    await page.waitForFunction(() => testRpc.some(c => c.name === 'open_stock_count'));
    assert.match(dialogs[0], /รับเข้า เบิกจ่าย และรับคืนไม่ได้/);
-   assert.deepEqual(await page.evaluate(() => testRpc.find(c => c.name === 'open_stock_count').args), {p_title:'ตรวจนับประจำปี 2569',p_date:'2026-12-12'});
+   assert.deepEqual(await page.evaluate(() => testRpc.find(c => c.name === 'open_stock_count').args), {p_title:'ตรวจนับประจำปี 2569',p_date:'2026-12-12',p_list:'lst-1'}, 'ERP list is the default scope');
    assert.deepEqual(errors, []);
    await page.close();
   }
@@ -149,7 +152,7 @@ async function open(browser, role, isOpen, lang) {
    assert.match(await page.locator('[data-count-row="i-b"]').innerText(), /-2/);
    assert.equal(await page.locator('[data-count-row]').count(), 3);
    const used = await page.evaluate(() => ({ from: [...new Set(window.testFrom || [])].sort(), rpc: [...new Set(window.testRpcNames || [])] }));
-   assert.deepEqual(used.from, ['stock_count_lines','stock_counts'], 'counter reads only count tables');
+   assert.deepEqual(used.from, ['stock_count_lines','stock_count_lists','stock_counts'], 'counter reads only count tables');
    assert.ok(!used.rpc.includes('dashboard_summary') && used.rpc.includes('stock_count_items'), JSON.stringify(used.rpc));
    await page.click('[data-count-match="i-c"]');
    await page.waitForFunction(() => testRpc.some(c => c.name === 'set_stock_count_line'));
@@ -162,6 +165,22 @@ async function open(browser, role, isOpen, lang) {
    const {page} = await open(browser, 'counter', false);
    assert.equal(await page.locator('#countNone').isVisible(), true);
    assert.equal(await page.locator('#countOpenBox').isVisible(), false);
+   await page.close();
+  }
+  { // round on the ERP count list: only its items, in tag order, with ERP vs app
+   const {page,errors} = await open(browser, 'admin', 'list');
+   await page.click('#tabCount');
+   assert.deepEqual(await page.$$eval('[data-count-row]', rs => rs.map(r => r.dataset.countRow)), ['i-b','i-a']);
+   assert.match(await page.locator('#countSource').innerText(), /นับตามรายการ ERP TH110 สิ้นปี 2569/);
+   assert.match(await page.locator('[data-count-row="i-a"] .count-erp').innerText(), /ERP 100 · ต่างจากแอป \+5 · ใบนับ 000001/);
+   assert.match(await page.locator('[data-count-row="i-b"] .count-erp').innerText(), /ERP 10 · ตรงกับแอป/);
+   assert.match(await page.locator('#countCards').innerText(), /ERP ไม่ตรงแอป\s*1/);
+   await page.click('[data-count-filter="erpdiff"]');
+   assert.deepEqual(await page.$$eval('[data-count-row]', rs => rs.map(r => r.dataset.countRow)), ['i-a']);
+   await page.click('[data-count-filter="all"]');
+   await page.fill('#countQuery', '000002');
+   assert.deepEqual(await page.$$eval('[data-count-row]', rs => rs.map(r => r.dataset.countRow)), ['i-b']);
+   assert.deepEqual(errors, []);
    await page.close();
   }
   { // Chinese interface

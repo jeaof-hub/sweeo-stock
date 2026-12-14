@@ -44,7 +44,7 @@
   const SC = window.SWEEO_STOCK_COUNT;
   const PO = window.SWEEO_PRODUCTION_ORDERS;
   let prodOrders = [], prodLines = [], prodEval = [], onOrder = new Map();   // migration 43: ordered from the factory, waiting for goods
-  let stockCount = null, stockCountLines = [], stockCountHistory = [], countFilter = "all", countRenderPending = false, countLoadTimer = null;   // migration 41
+  let stockCount = null, stockCountLines = [], stockCountHistory = [], stockCountLists = [], stockCountListItems = [], countFilter = "all", countRenderPending = false, countLoadTimer = null;   // migration 41
   let countDepts = (() => { try { const v = JSON.parse(localStorage.getItem("sweeo-count-depts") || "[]"); return Array.isArray(v) ? v.filter(d => typeof d === "string") : []; } catch (_) { return []; } })();   // department chips, remembered on this device
   let moreStockChanges = false;
   let calc = new Map();            // id -> {inQ,out,bal,status}
@@ -835,9 +835,17 @@
     if (rounds.error) { stockCount = null; stockCountLines = []; stockCountHistory = []; return; }   // before migration 41
     stockCount = (rounds.data || []).find(r => r.status === "open") || null;
     stockCountHistory = (rounds.data || []).filter(r => r.status !== "open");
+    // Count lists (migration 44), e.g. the ERP count tags: the round then counts only those items.
+    const lists = await withSignal(sb.from("stock_count_lists").select("id,name,source,created_at,stock_count_list_items(count)").order("created_at", { ascending: false }), signal);
+    stockCountLists = lists.error ? [] : (lists.data || []).map(l => ({ ...l, itemCount: Number(l.stock_count_list_items?.[0]?.count) || 0 }));
+    stockCountListItems = stockCount?.list_id ? await loadCountListItems(stockCount.list_id, signal) : [];
     if (!stockCount) { stockCountLines = []; return; }
     const lines = await fetchAll(() => sb.from("stock_count_lines").select("*").eq("count_id", stockCount.id).order("item_id"), signal);
     stockCountLines = lines.map(l => ({ ...l, counted_qty: Number(l.counted_qty) }));
+  }
+  async function loadCountListItems(listId, signal) {
+    try { return await fetchAll(() => sb.from("stock_count_list_items").select("*").eq("list_id", listId).order("sort_order"), signal); }
+    catch (_) { return []; }
   }
   function scheduleCountLoad() {
     clearTimeout(countLoadTimer);
@@ -855,7 +863,11 @@
     if (stockCount) b.textContent = t(`กำลังตรวจนับสต๊อก (${stockCount.title}) งดรับเข้า เบิกจ่าย และรับคืนชั่วคราว จนกว่าจะยืนยันหรือยกเลิกรอบนับ`);
   }
   $("countBanner").addEventListener("click", () => { if (SC.canCount(currentRole)) setTab("count"); });
-  const countItems = () => [...items.values()].sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || String(a.id).localeCompare(String(b.id)));
+  // A round opened on a list counts only its items, in the list's order (ERP tag order), each with its ERP quantity and tags.
+  const countItems = (listRows = stockCount?.list_id ? stockCountListItems : null) => listRows && listRows.length
+    ? [...listRows].sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0)).filter(l => items.has(l.item_id))
+        .map(l => ({ ...items.get(l.item_id), erp_code: l.erp_code, erp_qty: l.erp_qty == null ? null : Number(l.erp_qty), erp_tags: l.erp_tags }))
+    : [...items.values()].sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || String(a.id).localeCompare(String(b.id)));
   const countBal = id => items.get(id)?.count_bal ?? calc.get(id)?.bal ?? 0;   // counters get the balance from stock_count_items()
   // Selected departments that still exist; empty = every department.
   const activeCountDepts = () => { const have = new Set(SC.deptList(countItems()).map(d => d.dept)); return countDepts.filter(d => have.has(d)); };
@@ -877,7 +889,7 @@
     if (!stockCount) return;
     const s = countSummary(true);
     $("countCards").innerHTML = `<div class="value-card"><small>${esc(t("นับแล้ว"))}</small><b>${fmt(s.counted)} / ${fmt(s.total)}</b><span>${esc(t(`ยังไม่นับ ${fmt(s.todo)} รายการ`))}</span></div>` +
-      `<div class="value-card${s.diffItems ? " warn" : ""}"><small>${esc(t("ไม่ตรงระบบ"))}</small><b>${fmt(s.diffItems)}</b><span>${esc(t(`เพิ่ม ${fmt(s.plus)} / ลด ${fmt(s.minus)} ชิ้น`))}</span></div>`;
+      `<div class="value-card${s.diffItems ? " warn" : ""}"><small>${esc(t("ไม่ตรงระบบ"))}</small><b>${fmt(s.diffItems)}</b><span>${esc(t(`เพิ่ม ${fmt(s.plus)} / ลด ${fmt(s.minus)} ชิ้น`))}</span></div>` + (stockCount.list_id ? `<div class="value-card${s.erpMismatch ? " warn" : ""}"><small>${esc(t("ERP ไม่ตรงแอป"))}</small><b>${fmt(s.erpMismatch)}</b><span>${esc(t("ควรนับให้ละเอียด"))}</span></div>` : "");
     return s;
   }
   function renderCount() {
@@ -890,15 +902,24 @@
     $("countCsvBtn").hidden = !open || !confirmer;
     $("countConfirmBar").hidden = !open || !confirmer;
     renderCountHistory();
-    if (!open) { $("countSource").textContent = ""; if (!$("countDate").value) $("countDate").value = today(); return; }
-    $("countSource").textContent = t(`${open.title} · วันที่นับ ${thDate(open.count_date)} · เปิดโดย ${staffNames[open.opened_by] || "–"}`);
+    if (!open) {
+      $("countSource").textContent = ""; if (!$("countDate").value) $("countDate").value = today();
+      const keep = $("countScope").value;
+      $("countScope").innerHTML = `<option value="">${esc(t(`สินค้าทั้งหมดในแอป (${fmt(items.size)} รายการ)`))}</option>` + stockCountLists.map(l => `<option value="${esc(l.id)}">${esc(l.name)} (${esc(t(`${fmt(l.itemCount)} รายการ`))})</option>`).join("");
+      $("countScope").value = stockCountLists.some(l => l.id === keep) ? keep : stockCountLists[0]?.id || "";
+      return;
+    }
+    const list = stockCountLists.find(l => l.id === open.list_id);
+    $("countSource").textContent = t(`${open.title} · วันที่นับ ${thDate(open.count_date)} · เปิดโดย ${staffNames[open.opened_by] || "–"}`) + (open.list_id ? " · " + t(`นับตามรายการ ${list?.name || "ที่กำหนด"}`) : "");
     renderCountDepts();
     const s = renderCountCards();
+    if (!open.list_id && countFilter === "erpdiff") countFilter = "all";
+    document.querySelectorAll("[data-count-erp]").forEach(b => { b.hidden = !open.list_id; });
     document.querySelectorAll("[data-count-filter]").forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.countFilter === countFilter)); b.classList.toggle("active", b.dataset.countFilter === countFilter); });
     const rows = SC.filterRows(s.rows, { query: $("countQuery").value, filter: countFilter });
     $("countCount").textContent = t(`แสดง ${fmt(rows.length)} รายการ`);
     $("countList").innerHTML = rows.length ? `<div class="count-table">${rows.slice(0, 300).map(r => `<div class="count-row${r.line ? " done" : ""}${r.line && r.diff ? " off" : ""}" data-count-row="${esc(r.item.id)}">
-      <span class="value-name" data-no-translate><b>${esc(r.item.model || r.item.code || "–")}</b><small>${esc([r.item.code, r.item.loc, r.item.dept].filter(Boolean).join(" · "))}</small></span>
+      <span class="value-name" data-no-translate><b>${esc(r.item.model || r.item.code || "–")}</b><small>${esc([r.item.code, r.item.loc, r.item.dept].filter(Boolean).join(" · "))}</small>${r.item.erp_qty != null ? `<small class="count-erp${r.erpDiff ? " off" : ""}">ERP ${fmt(r.item.erp_qty)}${r.erpDiff ? ` · ${esc(t(`ต่างจากแอป ${signed(r.erpDiff)}`))}` : ` · ${esc(t("ตรงกับแอป"))}`}${r.item.erp_tags ? ` · ${esc(t("ใบนับ"))} ${esc(r.item.erp_tags)}` : ""}</small>` : ""}</span>
       <span class="value-cell"><small>${esc(t("ในระบบ"))}</small>${fmt(r.bal)}</span>
       <button class="count-match${r.line && r.diff === 0 ? " on" : ""}" type="button" data-count-match="${esc(r.item.id)}" aria-pressed="${r.line && r.diff === 0}"${SC.matchQty(r.bal) === null ? " disabled" : ""} aria-label="${esc(t("ตรงกับระบบ"))} ${esc(r.item.model || r.item.code || "")}">✓ ${esc(t("ตรง"))}</button>
       <label class="count-input"><small>${esc(t("นับได้"))}</small><input type="text" inputmode="numeric" autocomplete="off" enterkeyhint="next" data-count-qty="${esc(r.item.id)}" value="${r.counted ?? ""}" aria-label="${esc(t("จำนวนที่นับได้"))} ${esc(r.item.model || r.item.code || "")}"></label>
@@ -962,7 +983,7 @@
     $("countOpenMsg").textContent = "";
     if (!confirm(t("เปิดรอบนับตอนนี้? ระหว่างนับจะรับเข้า เบิกจ่าย และรับคืนไม่ได้ (รวมใน LINE) จนกว่าจะยืนยันหรือยกเลิกรอบนับ"))) return;
     $("countOpenBtn").disabled = true;
-    const { error } = await sb.rpc("open_stock_count", { p_title: $("countTitle").value.trim(), p_date: $("countDate").value || null });
+    const { error } = await sb.rpc("open_stock_count", { p_title: $("countTitle").value.trim(), p_date: $("countDate").value || null, p_list: $("countScope").value || null });
     $("countOpenBtn").disabled = false;
     if (error) { $("countOpenMsg").textContent = dbErr(error); return; }
     $("countTitle").value = ""; toast(t("เปิดรอบนับแล้ว"));
@@ -988,8 +1009,9 @@
     if (error) { $("countMsg").textContent = dbErr(error); return; }
     toast(t("ยกเลิกรอบนับแล้ว")); await loadStockCount(); renderCountBanner(); renderCount();
   };
-  function downloadCountCsv(round, lines, depts = []) {
-    const csv = SC.toCsv(SC.summarize(countItems().filter(it => SC.inDepts(it, depts)), countBal, lines).rows, id => staffNames[id] || "");
+  async function downloadCountCsv(round, lines, depts = []) {
+    const listRows = !round.list_id ? null : round.id === stockCount?.id ? stockCountListItems : await loadCountListItems(round.list_id);
+    const csv = SC.toCsv(SC.summarize(countItems(listRows).filter(it => SC.inDepts(it, depts)), countBal, lines).rows, id => staffNames[id] || "");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     a.download = `stock-count-${String(round.count_date).slice(0, 10)}.csv`;

@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=count-dept-1">
+<link rel="stylesheet" href="style.css?v=count-list-1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
@@ -164,20 +164,22 @@
     <div id="countOpenBox" hidden>
       <p class="count-warn">ระหว่างรอบนับ ระบบจะงดรับเข้า เบิกจ่าย รับคืน และลบรายการทั้งหมด (รวมใน LINE) จนกว่าจะยืนยันหรือยกเลิกรอบนับ</p>
       <div class="grid"><div class="f"><label for="countTitle">ชื่อรอบนับ</label><input id="countTitle" autocomplete="off" placeholder="เช่น ตรวจนับประจำปี 2569"></div>
-      <div class="f"><label for="countDate">วันที่นับ</label><input id="countDate" type="date"></div></div>
+      <div class="f"><label for="countDate">วันที่นับ</label><input id="countDate" type="date"></div>
+      <div class="f full"><label for="countScope">สินค้าที่จะนับ</label><select id="countScope"></select></div></div>
       <div class="count-actions-row"><button class="btn primary" id="countOpenBtn" type="button">เปิดรอบนับ</button><span class="msg" id="countOpenMsg"></span></div>
     </div>
     <p class="count-empty" id="countNone" hidden>ยังไม่มีรอบนับที่เปิดอยู่ ให้แอดมิน เจ้าของ หรือผู้ก่อตั้งเปิดรอบนับก่อน</p>
     <div id="countActive" hidden>
       <div class="value-cards" id="countCards"></div>
       <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="countQuery" type="search" placeholder="ค้นหารุ่น รหัส หรือที่เก็บ" autocomplete="off" aria-label="ค้นหาสินค้าที่จะนับ"></div>
+        <input id="countQuery" type="search" placeholder="ค้นหารุ่น รหัส ที่เก็บ หรือเลขใบนับ" autocomplete="off" aria-label="ค้นหาสินค้าที่จะนับ"></div>
       <div class="chips" id="countDepts" role="group" aria-label="เลือกแผนกที่นับ" hidden></div>
       <div class="chips" id="countFilters" role="group" aria-label="กรองรายการนับ">
         <button class="chip" type="button" data-count-filter="all" aria-pressed="true">ทั้งหมด</button>
         <button class="chip" type="button" data-count-filter="todo" aria-pressed="false">ยังไม่นับ</button>
         <button class="chip" type="button" data-count-filter="done" aria-pressed="false">นับแล้ว</button>
         <button class="chip" type="button" data-count-filter="diff" aria-pressed="false">ไม่ตรงระบบ</button>
+        <button class="chip" type="button" data-count-filter="erpdiff" aria-pressed="false" data-count-erp hidden>ERP ≠ แอป</button>
       </div>
       <p class="count" id="countCount"></p>
       <div id="countList" aria-live="polite"></div>
@@ -457,8 +459,8 @@
 <datalist id="invoiceCustomerList"></datalist>
 <datalist id="endCustList"></datalist>
 
-<script src="i18n-zh-TW.js?v=count-dept-1"></script>
-<script src="i18n.js?v=count-dept-1"></script>
+<script src="i18n-zh-TW.js?v=count-list-1"></script>
+<script src="i18n.js?v=count-list-1"></script>
 <script src="pwa.js?v=1"></script>
 <script src="delivery-note.js?v=end-customer-1"></script>
 <script src="delivery-pdf.js?v=1"></script>
@@ -469,8 +471,8 @@
 <script src="price-list.js?v=1"></script>
 <script src="customers.js?v=1"></script>
 <script src="stock-value.js?v=1"></script>
-<script src="stock-count.js?v=3"></script>
+<script src="stock-count.js?v=4"></script>
 <script src="production-orders.js?v=1"></script>
-<script src="app.js?v=count-dept-1"></script>
+<script src="app.js?v=count-list-1"></script>
 </body>
 </html>

@@ -77,6 +77,12 @@ async function open(browser, role, isOpen, lang) {
    assert.equal(await page.evaluate(() => testRpc.filter(c => c.name === 'set_stock_count_line')[1].args.p_qty), null);
    assert.equal(await page.locator('#countHistoryBox').isVisible(), true);
    assert.equal(await page.locator('[data-count-csv]').count(), 0, 'warehouse cannot download past results');
+   await page.click('[data-count-dept="Project"]');   // department chips narrow the list and the progress cards
+   assert.deepEqual(await page.$$eval('[data-count-row]', rs => rs.map(r => r.dataset.countRow)), ['i-c']);
+   assert.match(await page.locator('#countCards').innerText(), /1 \/ 1/);
+   assert.equal(await page.evaluate(() => localStorage.getItem('sweeo-count-depts')), '["Project"]');
+   await page.click('[data-count-dept=""]');
+   assert.equal(await page.locator('[data-count-row]').count(), 3);
    assert.deepEqual(errors, []);
    await page.close();
   }

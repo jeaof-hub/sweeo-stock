@@ -55,8 +55,8 @@ test("CSV export", () => {
 
 test("app wiring", async () => {
   const [app, html, sw, sql] = await Promise.all(["app.js", "index.html", "sw.js", "supabase/41_stock_count.sql"].map(f => readFile(new URL("../" + f, import.meta.url), "utf8")));
-  assert.match(html, /<script src="stock-count\.js\?v=2"><\/script>[\s\S]*?<script src="app\.js/);
-  assert.ok(sw.includes('"./stock-count.js?v=2"'));
+  assert.match(html, /<script src="stock-count\.js\?v=3"><\/script>[\s\S]*?<script src="app\.js/);
+  assert.ok(sw.includes('"./stock-count.js?v=3"'));
   assert.match(app, /\$\("tabCount"\)\.hidden = !SC\.canCount\(currentRole\)/);
   for (const rpc of ["open_stock_count", "set_stock_count_line", "apply_stock_count", "cancel_stock_count"]) {
     assert.ok(app.includes(`sb.rpc("${rpc}"`), rpc);
@@ -71,4 +71,26 @@ test("app wiring", async () => {
 test("tick fills the system quantity only when it is a whole number", () => {
   assert.equal(SC.matchQty(12), 12); assert.equal(SC.matchQty("0"), 0);
   assert.equal(SC.matchQty(2.5), null); assert.equal(SC.matchQty(-3), null); assert.equal(SC.matchQty("x"), null);
+});
+
+test("department chips: list, filter and scope", () => {
+  const its = [{ id: "A", model: "LKM-A", dept: "Retail" }, { id: "B", model: "LKM-B", dept: "Project" }, { id: "C", model: "Spare", dept: "SPARE" }, { id: "D", model: "Bulb", dept: "Retail" }, { id: "E", model: "X", dept: "" }];
+  assert.deepEqual(SC.deptList(its).map(d => d.dept), ["Retail", "Project", "SPARE"]);
+  assert.equal(SC.deptList(its)[0].count, 2);
+  assert.ok(SC.inDepts(its[2], [])); assert.ok(SC.inDepts(its[2])); assert.ok(!SC.inDepts(its[2], ["Retail", "Project"]));
+  const s = SC.summarize(its, () => 1, [{ item_id: "A", counted_qty: 1 }, { item_id: "C", counted_qty: 3 }]);
+  const both = ["Retail", "Project"];
+  assert.deepEqual(SC.filterRows(s.rows, { depts: both }).map(r => r.item.id), ["A", "B", "D"]);
+  assert.deepEqual(SC.filterRows(s.rows, { depts: both, filter: "todo" }).map(r => r.item.id), ["B", "D"]);
+  assert.deepEqual(SC.filterRows(s.rows, { filter: "todo" }).map(r => r.item.id), ["B", "D", "E"]);
+  const scoped = SC.summarize(its.filter(it => SC.inDepts(it, both)), () => 1, [{ item_id: "A", counted_qty: 1 }, { item_id: "C", counted_qty: 3 }]);
+  assert.equal(scoped.total, 3); assert.equal(scoped.counted, 1); assert.equal(scoped.todo, 2); assert.equal(scoped.diffItems, 0);
+});
+
+test("department chips wiring: remembered per device, confirm dialog still covers every department", async () => {
+  const [app, html] = await Promise.all(["app.js", "index.html"].map(f => readFile(new URL("../" + f, import.meta.url), "utf8")));
+  assert.match(html, /<div class="chips" id="countDepts" role="group" aria-label="เลือกแผนกที่นับ" hidden><\/div>/);
+  assert.ok(app.includes('localStorage.setItem("sweeo-count-depts"'));
+  assert.match(app, /\$\("countApplyBtn"\)\.onclick[\s\S]*?const s = countSummary\(\);/);
+  assert.match(app, /function renderCountCards\(\) \{\s*if \(!stockCount\) return;\s*const s = countSummary\(true\);/);
 });

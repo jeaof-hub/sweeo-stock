@@ -26,9 +26,19 @@
     return { rows, total: rows.length, counted, todo: rows.length - counted, diffItems, plus, minus };
   }
 
-  function filterRows(rows, { query = "", filter = "all" } = {}) {
+  // Departments present among the items, most items first. Used for the department chips.
+  function deptList(items) {
+    const n = new Map();
+    for (const it of items || []) { const d = String(it.dept || "").trim(); if (d) n.set(d, (n.get(d) || 0) + 1); }
+    return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([dept, count]) => ({ dept, count }));
+  }
+  // depts: selected departments; empty or missing means every department.
+  const inDepts = (item, depts) => !depts || !depts.length || depts.includes(String(item?.dept || "").trim());
+
+  function filterRows(rows, { query = "", filter = "all", depts = [] } = {}) {
     const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return rows.filter(r => {
+      if (!inDepts(r.item, depts)) return false;
       if (filter === "todo" && r.line) return false;
       if (filter === "done" && !r.line) return false;
       if (filter === "diff" && !(r.line && r.diff !== 0)) return false;
@@ -57,5 +67,5 @@
   // Quantity the "✓ ตรง" button fills in: the system balance, only when it is a whole number 0 or more.
   const matchQty = bal => { const n = Number(bal); return Number.isInteger(n) && n >= 0 ? n : null; };
 
-  root.SWEEO_STOCK_COUNT = { canCount, canConfirm, summarize, filterRows, parseQty, toCsv, matchQty };
+  root.SWEEO_STOCK_COUNT = { canCount, canConfirm, summarize, filterRows, parseQty, toCsv, matchQty, deptList, inDepts };
 })(typeof window === "undefined" ? globalThis : window);

@@ -45,6 +45,7 @@
   const PO = window.SWEEO_PRODUCTION_ORDERS;
   let prodOrders = [], prodLines = [], prodEval = [], onOrder = new Map();   // migration 43: ordered from the factory, waiting for goods
   let stockCount = null, stockCountLines = [], stockCountHistory = [], countFilter = "all", countRenderPending = false, countLoadTimer = null;   // migration 41
+  let countDepts = (() => { try { const v = JSON.parse(localStorage.getItem("sweeo-count-depts") || "[]"); return Array.isArray(v) ? v.filter(d => typeof d === "string") : []; } catch (_) { return []; } })();   // department chips, remembered on this device
   let moreStockChanges = false;
   let calc = new Map();            // id -> {inQ,out,bal,status}
   let staffNames = {};
@@ -856,7 +857,16 @@
   $("countBanner").addEventListener("click", () => { if (SC.canCount(currentRole)) setTab("count"); });
   const countItems = () => [...items.values()].sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0) || String(a.id).localeCompare(String(b.id)));
   const countBal = id => items.get(id)?.count_bal ?? calc.get(id)?.bal ?? 0;   // counters get the balance from stock_count_items()
-  const countSummary = () => SC.summarize(countItems(), countBal, stockCountLines);
+  // Selected departments that still exist; empty = every department.
+  const activeCountDepts = () => { const have = new Set(SC.deptList(countItems()).map(d => d.dept)); return countDepts.filter(d => have.has(d)); };
+  // scoped: only the selected departments (cards, list, CSV). The confirm dialog uses every department, because confirming adjusts every counted item.
+  const countSummary = (scoped = false) => { const d = scoped ? activeCountDepts() : []; return SC.summarize(countItems().filter(it => SC.inDepts(it, d)), countBal, stockCountLines); };
+  function renderCountDepts() {
+    const sel = activeCountDepts(), list = SC.deptList(countItems());
+    $("countDepts").hidden = list.length < 2;
+    $("countDepts").innerHTML = [["", t("ทุกแผนก"), !sel.length], ...list.map(d => [d.dept, d.dept, sel.includes(d.dept)])]
+      .map(([value, label, on]) => `<button type="button" class="chip${on ? " active" : ""}" data-count-dept="${esc(value)}" aria-pressed="${on}"${value ? " data-no-translate" : ""}>${esc(label)}</button>`).join("");
+  }
   const countWho = l => l ? `${staffNames[l.counted_by] ? staffNames[l.counted_by] + " " : ""}${new Date(l.counted_at).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}` : t("ยังไม่นับ");
   const signed = n => (n > 0 ? "+" : "") + fmt(n);
   function renderCountSafe() {
@@ -865,7 +875,7 @@
   }
   function renderCountCards() {
     if (!stockCount) return;
-    const s = countSummary();
+    const s = countSummary(true);
     $("countCards").innerHTML = `<div class="value-card"><small>${esc(t("นับแล้ว"))}</small><b>${fmt(s.counted)} / ${fmt(s.total)}</b><span>${esc(t(`ยังไม่นับ ${fmt(s.todo)} รายการ`))}</span></div>` +
       `<div class="value-card${s.diffItems ? " warn" : ""}"><small>${esc(t("ไม่ตรงระบบ"))}</small><b>${fmt(s.diffItems)}</b><span>${esc(t(`เพิ่ม ${fmt(s.plus)} / ลด ${fmt(s.minus)} ชิ้น`))}</span></div>`;
     return s;
@@ -882,6 +892,7 @@
     renderCountHistory();
     if (!open) { $("countSource").textContent = ""; if (!$("countDate").value) $("countDate").value = today(); return; }
     $("countSource").textContent = t(`${open.title} · วันที่นับ ${thDate(open.count_date)} · เปิดโดย ${staffNames[open.opened_by] || "–"}`);
+    renderCountDepts();
     const s = renderCountCards();
     document.querySelectorAll("[data-count-filter]").forEach(b => { b.setAttribute("aria-pressed", String(b.dataset.countFilter === countFilter)); b.classList.toggle("active", b.dataset.countFilter === countFilter); });
     const rows = SC.filterRows(s.rows, { query: $("countQuery").value, filter: countFilter });
@@ -939,6 +950,13 @@
   $("countList").addEventListener("focusout", () => setTimeout(() => { if (countRenderPending && !$("countList").contains(document.activeElement)) renderCount(); }, 0));
   $("countQuery").addEventListener("input", renderCount);
   $("countFilters").addEventListener("click", e => { const b = e.target.closest("[data-count-filter]"); if (!b) return; countFilter = b.dataset.countFilter; renderCount(); });
+  $("countDepts").addEventListener("click", e => {
+    const b = e.target.closest("[data-count-dept]"); if (!b) return;
+    const d = b.dataset.countDept, sel = activeCountDepts();
+    countDepts = !d ? [] : sel.includes(d) ? sel.filter(x => x !== d) : [...sel, d];
+    try { localStorage.setItem("sweeo-count-depts", JSON.stringify(countDepts)); } catch (_) {}
+    renderCount();
+  });
   $("countOpenBtn").onclick = async () => {
     if (!SC.canConfirm(currentRole)) return;
     $("countOpenMsg").textContent = "";
@@ -970,14 +988,14 @@
     if (error) { $("countMsg").textContent = dbErr(error); return; }
     toast(t("ยกเลิกรอบนับแล้ว")); await loadStockCount(); renderCountBanner(); renderCount();
   };
-  function downloadCountCsv(round, lines) {
-    const csv = SC.toCsv(SC.summarize(countItems(), countBal, lines).rows, id => staffNames[id] || "");
+  function downloadCountCsv(round, lines, depts = []) {
+    const csv = SC.toCsv(SC.summarize(countItems().filter(it => SC.inDepts(it, depts)), countBal, lines).rows, id => staffNames[id] || "");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     a.download = `stock-count-${String(round.count_date).slice(0, 10)}.csv`;
     document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  $("countCsvBtn").onclick = () => { if (stockCount) downloadCountCsv(stockCount, stockCountLines); };
+  $("countCsvBtn").onclick = () => { if (stockCount) downloadCountCsv(stockCount, stockCountLines, activeCountDepts()); };
   $("countHistory").addEventListener("click", async e => {
     const b = e.target.closest("[data-count-csv]"); if (!b) return;
     const round = stockCountHistory.find(r => r.id === b.dataset.countCsv); if (!round) return;

@@ -439,9 +439,9 @@ body.delivery-note-open{overflow:hidden}
 .count-warn{background:var(--amber-soft);border:1px solid var(--amber);border-radius:12px;padding:10px 12px;font-size:.9rem;margin:0 0 12px}
 .count-empty{color:var(--muted);padding:18px 0}
 .count-actions-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0}
-#countFilters{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 8px}
-#countFilters .chip{flex:0 0 auto;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:.85rem;cursor:pointer}
-#countFilters .chip.active{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
+#countFilters,#countDepts{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 8px}
+#countFilters .chip,#countDepts .chip{flex:0 0 auto;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:.85rem;cursor:pointer}
+#countFilters .chip.active,#countDepts .chip.active{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
 .count-table{display:flex;flex-direction:column;gap:6px}
 .count-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,.8fr) auto minmax(96px,1fr) minmax(0,.8fr) minmax(0,1.1fr);gap:8px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .count-row.done{border-left:4px solid var(--green)}

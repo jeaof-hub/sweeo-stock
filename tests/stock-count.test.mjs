@@ -55,7 +55,7 @@ test("CSV export", () => {
 
 test("app wiring", async () => {
   const [app, html, sw, sql] = await Promise.all(["app.js", "index.html", "sw.js", "supabase/41_stock_count.sql"].map(f => readFile(new URL("../" + f, import.meta.url), "utf8")));
-  assert.match(html, /<script src="stock-count\.js\?v=2"><\/script>\s*<script src="app\.js/);
+  assert.match(html, /<script src="stock-count\.js\?v=2"><\/script>[\s\S]*?<script src="app\.js/);
   assert.ok(sw.includes('"./stock-count.js?v=2"'));
   assert.match(app, /\$\("tabCount"\)\.hidden = !SC\.canCount\(currentRole\)/);
   for (const rpc of ["open_stock_count", "set_stock_count_line", "apply_stock_count", "cancel_stock_count"]) {

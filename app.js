@@ -19,7 +19,7 @@
   const thMonth = s => { const [y, m] = s.split("-").map(Number); return new Date(y, m - 1, 1).toLocaleDateString(locale, { month: "long", year: "numeric" }); };
   const newerFirst = (a, b) => (b.date || "").localeCompare(a.date || "") || String(b.created_at).localeCompare(String(a.created_at));
   const olderFirst = (a, b) => (a.date || "").localeCompare(b.date || "") || String(a.created_at).localeCompare(String(b.created_at));
-  const statusLabel = { red: "ต้องสั่งผลิต", amber: "ใกล้ถึงจุดสั่ง", green: "ปกติ" };
+  const statusLabel = { red: "ต้องสั่งผลิต", ordered: "สั่งแล้ว รอของ", amber: "ใกล้ถึงจุดสั่ง", green: "ปกติ" };
   const purposeLabel = { sale: "ขายออก", gift: "สินค้าแถม", claim: "เคลม", other: "อื่น ๆ" };
 
   /* ---------- state ---------- */
@@ -42,6 +42,8 @@
   const valueView = window.SWEEO_STOCK_VALUE;
   let itemCosts = [];               // founder/owner only (RLS returns nothing to other roles)
   const SC = window.SWEEO_STOCK_COUNT;
+  const PO = window.SWEEO_PRODUCTION_ORDERS;
+  let prodOrders = [], prodLines = [], prodEval = [], onOrder = new Map();   // migration 43: ordered from the factory, waiting for goods
   let stockCount = null, stockCountLines = [], stockCountHistory = [], countFilter = "all", countRenderPending = false, countLoadTimer = null;   // migration 41
   let moreStockChanges = false;
   let calc = new Map();            // id -> {inQ,out,bal,status}
@@ -134,6 +136,10 @@
     }
     entries.forEach(e => { const c = calc.get(e.item_id); if (!c) return; if (e.kind === "in") c.inQ += e.qty; else c.out += e.qty; });
     items.forEach((it, id) => { const c = calc.get(id); c.bal = (Number(it.opening) || 0) + c.inQ - c.out; c.status = statusOf(c.bal, Number(it.rop) || 0); });
+    // Items already ordered from the factory leave "ต้องสั่งผลิต"/"ใกล้ถึงจุดสั่ง" until the order arrives (STOCK IN).
+    prodEval = mode === "member" ? PO.evaluate(prodOrders, prodLines, entries, today()) : [];
+    onOrder = PO.openByItem(prodEval);
+    onOrder.forEach((o, id) => { const c = calc.get(id); if (c && (c.status === "red" || c.status === "amber")) c.status = "ordered"; });
   }
 
   /* ---------- loading ---------- */
@@ -150,7 +156,7 @@
     await loadStockCount(signal);
   }
   async function loadMember(signal) {
-    const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions, customerRows, aliasRows, costRows, demandRows, returnRows] = await Promise.all([
+    const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions, customerRows, aliasRows, costRows, demandRows, returnRows, poRows, poLineRows] = await Promise.all([
       fetchAll(() => sb.from("items").select("*").eq("active", true).order("id"), signal),
       fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,dispatch_request_line_id").is("deleted_at", null).order("id"), signal),
       canManageStock() ? fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,deleted_at,deleted_by").not("deleted_at", "is", null).order("deleted_at", { ascending: false }), signal) : Promise.resolve([]),
@@ -168,7 +174,9 @@
       withSignal(sb.from("customer_aliases").select("alias_key,alias,customer_id"), signal),
       priceView.canSeePrices(currentRole) ? withSignal(sb.from("item_costs").select("item_id,unit_cost,as_of,note"), signal) : Promise.resolve({ data: [] }),
       withSignal(sb.from("item_demand").select("*"), signal),
-      withSignal(sb.from("dispatch_returns").select("*"), signal)
+      withSignal(sb.from("dispatch_returns").select("*"), signal),
+      withSignal(sb.from("production_orders").select("*").order("order_date", { ascending: false }), signal),
+      withSignal(sb.from("production_order_lines").select("*"), signal)
     ]);
     items = new Map(its.map(r => [r.id, r]));
     // Computed demand (migration 38) replaces the hand-set average and ROP; hand-set values stay as the fallback.
@@ -196,6 +204,7 @@
     customerIndex = customerRows.error ? new Map() : CUST.index(customerList, aliasRows.error ? [] : aliasRows.data);
     itemCosts = costRows.error ? [] : (costRows.data || []);
     dispatchReturns = returnRows.error ? [] : (returnRows.data || []).map(x => ({ ...x, qty: Number(x.qty) }));   // before migration 39 the table is missing   // before migration 37 the table is missing
+    prodOrders = poRows.error ? [] : poRows.data || []; prodLines = poLineRows.error ? [] : (poLineRows.data || []).map(l => ({ ...l, qty: Number(l.qty) }));   // before migration 43 the tables are missing
     await loadStockCount(signal);
   }
   const reloadCoordinator = window.SWEEO_REALTIME_LIFECYCLE.createReloadCoordinator({
@@ -242,6 +251,8 @@
       .on("postgres_changes", { event: "*", schema: "public", table: "dispatch_line_additions" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "dispatch_returns" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "invoices" }, scheduleReload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "production_orders" }, scheduleReload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "production_order_lines" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "stock_counts" }, scheduleCountLoad)
       .on("postgres_changes", { event: "*", schema: "public", table: "stock_count_lines" }, scheduleCountLoad);
     channel = nextChannel;
@@ -609,9 +620,9 @@
   /* ---------- stock view ---------- */
   function renderAlerts() {
     if (mode === "visitor") return;
-    const c = { red: 0, amber: 0, neg: 0 };
-    items.forEach((it, id) => { const k = calc.get(id); if (k.status === "red") c.red++; if (k.status === "amber") c.amber++; if (k.bal < 0) c.neg++; });
-    const defs = [["", items.size, "รายการทั้งหมด", ""], ["red", c.red, "ต้องสั่งผลิต", "red"], ["amber", c.amber, "ใกล้ถึงจุดสั่ง", "amber"]];
+    const c = { red: 0, amber: 0, neg: 0, ordered: 0 };
+    items.forEach((it, id) => { const k = calc.get(id); if (k.status === "red") c.red++; if (k.status === "amber") c.amber++; if (k.status === "ordered") c.ordered++; if (k.bal < 0) c.neg++; });
+    const defs = [["", items.size, "รายการทั้งหมด", ""], ["red", c.red, "ต้องสั่งผลิต", "red"], ["ordered", c.ordered, "สั่งแล้ว รอของ", "ordered"], ["amber", c.amber, "ใกล้ถึงจุดสั่ง", "amber"]];
     if (c.neg) defs.push(["neg", c.neg, "คงเหลือติดลบ", "red"]);
     const box = $("alerts"); box.innerHTML = "";
     defs.forEach(([k, n, label, cls]) => {
@@ -655,10 +666,11 @@
       let g = "";
       const rop = Number(it.rop) || 0;
       const avg = Number(it.avg_month) || 0, months = avg > 0 ? c.bal / avg : null;
-      if (mode === "member" && rop && ["red", "amber"].includes(c.status)) {
+      if (mode === "member" && rop && ["red", "amber", "ordered"].includes(c.status)) {
         const pct = Math.max(0, Math.min(100, months == null ? 0 : months / 3 * 100));
-        const col = c.status === "red" ? "var(--red)" : "var(--amber)";
-        g = `<div class="gauge"><div class="track"><div class="fill" style="width:${pct}%;background:${col}"></div></div><div class="legend"><span>พอขายอีก ${months == null ? "–" : fmt(months)} เดือน</span><span>${statusLabel[c.status]}</span></div></div>`;
+        const col = c.status === "red" ? "var(--red)" : c.status === "ordered" ? "var(--info)" : "var(--amber)";
+        const o = onOrder.get(id), right = c.status === "ordered" && o ? `สั่งแล้ว รอของ ${fmt(o.remaining)} ชิ้น` : statusLabel[c.status];
+        g = `<div class="gauge"><div class="track"><div class="fill" style="width:${pct}%;background:${col}"></div></div><div class="legend"><span>พอขายอีก ${months == null ? "–" : fmt(months)} เดือน</span><span>${right}</span></div></div>`;
       } else {
         const pct = Math.max(0, Math.min(1, c.bal / stockScale)) * 100;
         // These colors compare public balances with the public display scale,
@@ -722,10 +734,12 @@
       $("dashboardReorder").innerHTML = ""; $("dashboardTop").innerHTML = "";
       return;
     }
-    const reorder = Array.isArray(dashboard.reorder_items) ? dashboard.reorder_items : [];
+    const reorder = (Array.isArray(dashboard.reorder_items) ? dashboard.reorder_items : []).filter(x => !onOrder.has(x.id));   // already ordered → "สั่งแล้ว รอของ"
+    const waiting = prodEval.filter(l => l.open || l.status === "revised");
     const top = Array.isArray(dashboard.monthly_top_items) ? dashboard.monthly_top_items : [];
     const cards = [
       { icon: "!", label: "สินค้าที่ควรสั่งผลิต", value: reorder.length, tone: reorder.some(x => x.severity === "red") ? "danger" : "warning", action: "reorder" },
+      { icon: "⏳", label: "สั่งแล้ว รอของ", value: prodEval.filter(l => l.open).length, suffix: "รายการ", tone: "neutral", action: "ordered" },
       { icon: "✓", label: "คำขอรออนุมัติ", value: (Number(dashboard.pending_approval_count) || 0)+dispatchRequests.filter(r=>r.status==="approved"&&needsRevisionReview(r.id)).length, tone: "brand", action: "pending", hidden: !["admin","owner","founder"].includes(currentRole) },
       { icon: "INV", label: "รายการรอเปิด INV", value: dashboard.invoice_waiting_count == null ? null : unresolvedInvoiceLines().length, tone: "neutral", action: "invoices", hidden: dashboard.invoice_waiting_count == null },
       { icon: "↗", label: "ส่งออกสัปดาห์นี้", value: fmt(Number(dashboard.weekly_out_qty) || 0), suffix: "ชิ้น", tone: "success" }
@@ -734,6 +748,7 @@
     $("dashboardPeriod").textContent = `ข้อมูล ณ ${thDate(dashboard.as_of)} · สัปดาห์เริ่ม ${thDate(dashboard.week_start)}`;
     $("dashboardMonth").textContent = dashboard.month_start ? thMonth(String(dashboard.month_start).slice(0, 7)) : "";
     $("dashboardReorder").innerHTML = reorder.length ? `<div class="dashboard-list">${reorder.slice(0, 12).map(x => `<button type="button" data-dashboard-item="${esc(x.id)}"><span class="stock-dot ${esc(x.severity)}"></span><span><b>${esc(x.model || x.code || x.spec || "(ไม่มีชื่อรุ่น)")}</b><small>${esc(x.code || "–")}</small></span><span class="dashboard-qty"><b>${fmt(Number(x.balance))}</b><small>จุดสั่ง ${fmt(Number(x.rop))}</small></span></button>`).join("")}</div>${reorder.length > 12 ? `<p class="dashboard-more">และอีก ${fmt(reorder.length - 12)} รายการ</p>` : ""}` : '<div class="dashboard-empty">ไม่มีสินค้าที่ถึงจุดสั่งผลิต</div>';
+    renderProductionOrders(waiting);
     $("dashboardTop").innerHTML = top.length ? `<ol class="dashboard-ranking">${top.map(x => `<li><span><b>${esc(x.model || x.code || "(ไม่มีชื่อรุ่น)")}</b><small>${esc(x.code || "–")}</small></span><strong>${fmt(Number(x.qty))} <small>ชิ้น</small></strong></li>`).join("")}</ol>` : '<div class="dashboard-empty">ยังไม่มีรายการส่งออกเดือนนี้</div>';
   }
 
@@ -1013,9 +1028,72 @@
     const item = e.target.closest("[data-dashboard-item]")?.dataset.dashboardItem;
     if (item) { setTab("stock"); openItem(item); return; }
     if (action === "reorder") { statusFilter = "red"; setTab("stock"); renderAlerts(); renderList(); }
+    if (action === "ordered") { statusFilter = "ordered"; setTab("stock"); renderAlerts(); renderList(); }
     if (action === "pending" && ["admin","owner","founder"].includes(currentRole)) setTab("pending");
     if (action === "invoices" && canManageInvoices()) setTab("invoices");
   });
+
+  /* ---------- production orders "สั่งแล้ว รอของ" (migration 43) ---------- */
+  const poStatusLabel = { waiting: "รอของ", partial: "รับแล้วบางส่วน", revised: "เกิน 6 เดือน ยังไม่ได้รับ", received: "รับครบแล้ว", closed: "ปิดแล้ว" };
+  function renderProductionOrders(waiting) {
+    const manage = PO.canManage(currentRole);
+    $("poAddBtn").hidden = !manage;
+    const lots = new Map();
+    waiting.forEach(l => { if (!lots.has(l.order.id)) lots.set(l.order.id, { order: l.order, lines: [] }); lots.get(l.order.id).lines.push(l); });
+    const groups = [...lots.values()].sort((a, b) => String(b.order.order_date).localeCompare(String(a.order.order_date)));
+    $("dashboardOrders").innerHTML = groups.length ? groups.map(g => `<div class="po-lot"><div class="po-lot-head"><b data-no-translate>${esc(g.order.lot)}</b><small>${esc(t(`สั่งเมื่อ ${thDate(g.order.order_date)} · รอมาแล้ว ${fmt(g.lines[0].days)} วัน`))}</small></div>
+      ${g.lines.map(l => { const it = l.item_id ? items.get(l.item_id) : null; const name = it ? itemName(it) : l.item_label || "–";
+        return `<div class="po-line ${esc(l.status)}">${it ? `<button type="button" class="po-name" data-dashboard-item="${esc(l.item_id)}">${esc(name)}</button>` : `<span class="po-name" data-no-translate>${esc(name)}${l.item_id ? "" : ` <small>${esc(t("ยังไม่มีในระบบ"))}</small>`}</span>`}
+          <span class="po-qty">${fmt(l.received)} / ${fmt(l.qty)}<small>${esc(poStatusLabel[l.status])}</small></span>
+          ${manage ? `<button class="btn sm" type="button" data-po-close="${esc(l.id)}">ปิดรายการ</button>` : ""}</div>`; }).join("")}</div>`).join("")
+      : `<p class="note">${esc(t("ไม่มีรายการที่สั่งผลิตแล้วและรอของ"))}</p>`;
+  }
+  $("dashboardOrders").addEventListener("click", async e => {
+    const b = e.target.closest("[data-po-close]"); if (!b || !PO.canManage(currentRole)) return;
+    const l = prodEval.find(x => x.id === b.dataset.poClose); if (!l) return;
+    const reason = window.prompt(t(`ปิดรายการนี้ (รับแล้ว ${fmt(l.received)} จาก ${fmt(l.qty)} ชิ้น) ระบุเหตุผล เช่น โรงงานยกเลิก หรือรับครบตามที่ตกลงแล้ว`)); if (reason === null) return;
+    if (!reason.trim()) { toast(t("กรุณาระบุเหตุผลที่ปิดรายการ")); return; }
+    b.disabled = true;
+    const { error } = await sb.rpc("close_production_order_line", { p_line: l.id, p_note: reason.trim() });
+    b.disabled = false;
+    if (error) { toast(dbErr(error)); return; }
+    toast(t("ปิดรายการแล้ว")); reload();
+  });
+  function poLineRow(text = "", qty = "") {
+    const row = document.createElement("div"); row.className = "po-form-line";
+    row.innerHTML = `<input list="poItemList" autocomplete="off" placeholder="${esc(t("รุ่นหรือรหัสสินค้า (ยังไม่มีในระบบ พิมพ์ชื่อได้)"))}" aria-label="${esc(t("สินค้า"))}" data-po-item value="${esc(text)}"><input type="text" inputmode="numeric" autocomplete="off" placeholder="${esc(t("จำนวน"))}" aria-label="${esc(t("จำนวนที่สั่ง"))}" data-po-qty value="${esc(qty)}"><button class="btn sm" type="button" data-po-remove aria-label="${esc(t("ลบรายการ"))}">✕</button>`;
+    return row;
+  }
+  $("poAddBtn").onclick = () => {
+    if (!PO.canManage(currentRole)) return;
+    $("poLot").value = PO.nextLot(prodOrders); $("poDate").value = today(); $("poNote").value = ""; $("poMsg").textContent = "";
+    $("poItemList").innerHTML = [...items.values()].filter(it => it.model || it.code).map(it => `<option value="${esc(it.model || it.code)}">${esc([it.code, it.spec].filter(Boolean).join(" · "))}</option>`).join("");
+    $("poLines").replaceChildren(poLineRow());
+    openDlg($("dPO"));
+  };
+  $("poAddLine").onclick = () => $("poLines").appendChild(poLineRow());
+  $("poLines").addEventListener("click", e => { const b = e.target.closest("[data-po-remove]"); if (b && $("poLines").children.length > 1) b.closest(".po-form-line").remove(); });
+  $("poSave").onclick = async () => {
+    if (!PO.canManage(currentRole)) return;
+    $("poMsg").textContent = "";
+    const lines = [];
+    for (const row of $("poLines").children) {
+      const text = row.querySelector("[data-po-item]").value, qtyText = row.querySelector("[data-po-qty]").value.replace(/,/g, "").trim();
+      if (!text.trim() && !qtyText) continue;
+      const target = PO.resolveItem(text, items.values());
+      if (!target) { $("poMsg").textContent = t("กรุณาเลือกสินค้าหรือพิมพ์ชื่อสินค้า"); return; }
+      if (!/^\d+$/.test(qtyText) || Number(qtyText) <= 0) { $("poMsg").textContent = t("จำนวนที่สั่งต้องเป็นจำนวนเต็มมากกว่า 0"); return; }
+      lines.push({ ...target, qty: Number(qtyText) });
+    }
+    if (!lines.length) { $("poMsg").textContent = t("กรุณาใส่สินค้าอย่างน้อย 1 รายการ"); return; }
+    const unknown = lines.filter(l => l.label);
+    if (unknown.length && !confirm(t(`สินค้า ${unknown.length} รายการยังไม่มีในระบบ (${unknown.map(l => l.label).join(", ")}) จะบันทึกเป็นชื่อสินค้าไว้ก่อน และระบบจะไม่ปิดรายการนี้อัตโนมัติเมื่อของเข้า ยืนยัน?`))) return;
+    $("poSave").disabled = true;
+    const { error } = await sb.rpc("create_production_order", { p_lot: $("poLot").value.trim(), p_date: $("poDate").value || null, p_note: $("poNote").value.trim(), p_lines: lines });
+    $("poSave").disabled = false;
+    if (error) { $("poMsg").textContent = dbErr(error); return; }
+    $("dPO").close(); toast(t("บันทึกการสั่งผลิตแล้ว")); reload();
+  };
 
   const requestStatusLabel = { pending: "รออนุมัติ", approved: "อนุมัติแล้ว", rejected: "ปฏิเสธแล้ว", cancelled: "ยกเลิก" };
   function requestLines(id) { return dispatchLines.filter(l => l.request_id === id); }
@@ -1404,7 +1482,7 @@
     let h = `<div class="flow"><div><small>ยอดยกมา</small><b>${fmt(Number(it.opening))}</b></div><div><small>รับเข้า</small><b>${fmt(c.inQ)}</b></div><div><small>ส่งออก</small><b>${fmt(c.out)}</b></div><div class="bal"><small>คงเหลือ</small><b class="${c.bal < 0 ? "neg" : ""}">${fmt(c.bal)}</b></div></div>
       ${canRecord() || canManageStock() ? `<div class="btnrow">${canDispatch() ? `<button class="btn primary sm" type="button" data-act="out">${["warehouse","admin"].includes(currentRole) ? "ส่งคำขอเบิกรายการนี้" : "เบิกรายการนี้"}</button>` : ""}${canReceive() ? '<button class="btn sm" type="button" data-act="in">รับเข้า</button>' : ""}${canManageStock() ? '<button class="btn sm" type="button" data-act="count">ปรับยอดตามการนับ</button><button class="btn sm" type="button" data-act="edit">แก้ไขข้อมูลสินค้า</button>' : ""}</div>` : ""}
       <dl class="meta"><dt>รหัสสินค้า</dt><dd>${esc(it.code || "–")}</dd><dt>ประเภท</dt><dd>${esc(it.type)}</dd><dt>แผนก</dt><dd>${esc(it.dept)}</dd><dt>ที่เก็บ</dt><dd>${esc(it.loc || "–")}</dd>
-      ${it.avg_month != null ? `<dt>ขายเฉลี่ยต่อเดือน</dt><dd>${fmt(avg)} ชิ้น${demandNote(it)}</dd>` : ""}${rop ? `<dt>จุดสั่งผลิต</dt><dd>${fmt(rop)} ชิ้น${c.status ? " (" + statusLabel[c.status] + ")" : ""}</dd>` : ""}
+      ${it.avg_month != null ? `<dt>ขายเฉลี่ยต่อเดือน</dt><dd>${fmt(avg)} ชิ้น${demandNote(it)}</dd>` : ""}${rop ? `<dt>จุดสั่งผลิต</dt><dd>${fmt(rop)} ชิ้น${c.status ? " (" + statusLabel[c.status] + ")" : ""}</dd>` : ""}${onOrder.get(id) ? `<dt>สั่งผลิตแล้ว รอของ</dt><dd>${fmt(onOrder.get(id).remaining)} ชิ้น · ${esc(onOrder.get(id).lots.join(", "))} · สั่งเมื่อ ${thDate(onOrder.get(id).since)}</dd>` : ""}
       ${cover !== null ? `<dt>พอขายอีกประมาณ</dt><dd>${fmt(cover)} เดือน</dd>` : ""}${itemCostLine(id, c.bal)}<dt>หมายเหตุ</dt><dd>${esc(it.remark || "–")}</dd></dl><h3>ประวัติรับเข้า/ส่งออก</h3>`;
     if (!hist.length) h += `<p class="note">ยังไม่มีรายการรับเข้าหรือส่งออกของสินค้านี้</p>`;
     else {

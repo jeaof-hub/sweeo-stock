@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=stock-count-1">
+<link rel="stylesheet" href="style.css?v=production-orders-1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
@@ -78,6 +78,7 @@
     <div class="dashboard-cards" id="dashboardCards" aria-live="polite"></div>
     <div class="dashboard-grid">
       <article class="dashboard-panel"><div class="dashboard-panel-head"><h3>สินค้าที่ควรสั่งผลิต</h3><button class="btn sm" id="dashboardReorderLink" type="button">ดูสต็อก</button></div><div id="dashboardReorder"></div></article>
+      <article class="dashboard-panel"><div class="dashboard-panel-head"><h3>สั่งผลิตแล้ว รอของ</h3><button class="btn sm" id="poAddBtn" type="button" hidden>บันทึกการสั่งผลิต</button></div><div id="dashboardOrders"></div></article>
       <article class="dashboard-panel"><div class="dashboard-panel-head"><h3>สินค้าส่งออกสูงสุดเดือนนี้</h3><span id="dashboardMonth"></span></div><div id="dashboardTop"></div></article>
     </div>
   </section>
@@ -416,6 +417,18 @@
   <div class="dlg-foot"><span class="msg" id="returnMsg"></span><button class="btn" type="button" data-close>ยกเลิก</button><button class="btn primary" type="button" id="returnSave">บันทึกรับคืน</button></div>
 </div></dialog>
 
+<dialog id="dPO" aria-labelledby="poTitle"><div class="dlg">
+  <div class="dlg-head"><div><h2 id="poTitle">บันทึกการสั่งผลิต</h2><p>สินค้าที่สั่งโรงงานแล้ว ระบบจะย้ายออกจาก "ต้องสั่งผลิต" ไปเป็น "สั่งแล้ว รอของ" จนกว่าจะบันทึกรับเข้า (STOCK IN) ครบ</p></div><button class="btn x" type="button" data-close>ปิด</button></div>
+  <div class="dlg-body">
+    <div class="grid"><div class="f"><label for="poLot">เลข LOT</label><input id="poLot" autocomplete="off"></div>
+      <div class="f"><label for="poDate">วันที่สั่ง</label><input id="poDate" type="date"></div>
+      <div class="f full"><label for="poNote">หมายเหตุ</label><input id="poNote" autocomplete="off" placeholder="เช่น ส่ง Plan Order ทางอีเมล"></div></div>
+    <div id="poLines" class="po-form-lines"></div>
+    <button class="btn sm" type="button" id="poAddLine">+ เพิ่มสินค้า</button>
+    <datalist id="poItemList"></datalist></div>
+  <div class="dlg-foot"><span class="msg" id="poMsg"></span><button class="btn" type="button" data-close>ยกเลิก</button><button class="btn primary" type="button" id="poSave">บันทึก</button></div>
+</div></dialog>
+
 <dialog id="dDispatchSuccess" aria-labelledby="dispatchSuccessTitle"><div class="dlg">
   <div class="dlg-head"><div><h2 id="dispatchSuccessTitle">บันทึกสำเร็จ</h2><p id="dispatchSuccessMessage"></p></div><button class="btn x" type="button" data-close>ปิด</button></div>
   <div class="dlg-foot"><button class="btn" type="button" data-close>ปิด</button><button class="btn primary" type="button" id="dispatchSuccessPrint">พิมพ์ใบส่งของ</button></div>
@@ -443,8 +456,8 @@
 <datalist id="invoiceCustomerList"></datalist>
 <datalist id="endCustList"></datalist>
 
-<script src="i18n-zh-TW.js?v=counter-1"></script>
-<script src="i18n.js?v=counter-1"></script>
+<script src="i18n-zh-TW.js?v=production-orders-1"></script>
+<script src="i18n.js?v=production-orders-1"></script>
 <script src="pwa.js?v=1"></script>
 <script src="delivery-note.js?v=end-customer-1"></script>
 <script src="delivery-pdf.js?v=1"></script>
@@ -456,6 +469,7 @@
 <script src="customers.js?v=1"></script>
 <script src="stock-value.js?v=1"></script>
 <script src="stock-count.js?v=2"></script>
-<script src="app.js?v=counter-1"></script>
+<script src="production-orders.js?v=1"></script>
+<script src="app.js?v=production-orders-1"></script>
 </body>
 </html>

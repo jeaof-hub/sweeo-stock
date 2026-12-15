@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 await import("../stock-count.js");
 const SC = globalThis.SWEEO_STOCK_COUNT;
 
@@ -11,7 +12,10 @@ const lines = [{ item_id: "A", counted_qty: 14, counted_by: "u1", counted_at: "2
 test("roles", () => {
   for (const r of ["counter", "warehouse", "admin", "owner", "founder"]) assert.ok(SC.canCount(r));
   for (const r of ["auditor", "visitor", "", undefined]) assert.ok(!SC.canCount(r));
-  assert.ok(!SC.canConfirm("warehouse")); assert.ok(!SC.canConfirm("counter")); for (const r of ["admin", "owner", "founder"]) assert.ok(SC.canConfirm(r));
+  assert.ok(!SC.canConfirm("warehouse")); assert.ok(!SC.canConfirm("counter")); for (const r of ["owner", "founder"]) assert.ok(SC.canConfirm(r));
+  assert.ok(!SC.canConfirm("admin"), "admin may open and count but not confirm (migration 45)");
+  for (const r of ["admin", "owner", "founder"]) assert.ok(SC.canManage(r));
+  for (const r of ["warehouse", "counter", "auditor"]) assert.ok(!SC.canManage(r));
 });
 
 test("summarize counts, differences and the uncounted", () => {
@@ -55,8 +59,8 @@ test("CSV export", () => {
 
 test("app wiring", async () => {
   const [app, html, sw, sql] = await Promise.all(["app.js", "index.html", "sw.js", "supabase/41_stock_count.sql"].map(f => readFile(new URL("../" + f, import.meta.url), "utf8")));
-  assert.match(html, /<script src="stock-count\.js\?v=4"><\/script>[\s\S]*?<script src="app\.js/);
-  assert.ok(sw.includes('"./stock-count.js?v=4"'));
+  assert.match(html, /<script src="stock-count\.js\?v=5"><\/script>[\s\S]*?<script src="app\.js/);
+  assert.ok(sw.includes('"./stock-count.js?v=5"'));
   assert.match(app, /\$\("tabCount"\)\.hidden = !SC\.canCount\(currentRole\)/);
   for (const rpc of ["open_stock_count", "set_stock_count_line", "apply_stock_count", "cancel_stock_count"]) {
     assert.ok(app.includes(`sb.rpc("${rpc}"`), rpc);
@@ -106,4 +110,20 @@ test("ERP count list: mismatch, filter and CSV columns", () => {
   assert.equal(csv[1], "599A,LKM-A,,,12,15,3,W,2026-12-20 03:00,000003,15,0");
   assert.equal(csv[2], "599B,LKM-B,,,7,,,,,000004–000005,7,");
   assert.equal(SC.summarize([{ id: "Z" }], () => 1, []).erpMismatch, 0);
+});
+
+test("closedNotice says who closed the round on other devices", () => {
+  const names = id => ({ u1: "Aui", u2: "Aof" })[id];
+  assert.equal(SC.closedNotice({ status: "applied", closed_by: "u1", adjusted_items: 8 }, names, "u2"), "Aui ยืนยันปรับยอดรอบนับแล้ว ปรับ 8 รายการ");
+  assert.equal(SC.closedNotice({ status: "applied", closed_by: "u1", adjusted_items: 8 }, names, "u1"), null);
+  assert.equal(SC.closedNotice({ status: "applied", closed_by: "x", adjusted_items: 0 }, names, "u2"), "ยืนยันปรับยอดรอบนับแล้ว ปรับ 0 รายการ");
+  assert.equal(SC.closedNotice({ status: "cancelled", closed_by: "u2" }, names, "u1"), "Aof ยกเลิกรอบนับแล้ว");
+  assert.equal(SC.closedNotice(undefined, names, "u1"), "รอบนับถูกปิดแล้ว");
+});
+
+test("only owner/founder see the confirm bar; others see who confirms", () => {
+  const app = readFileSync(new URL("../app.js", import.meta.url), "utf8"), html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(app, /\$\("countConfirmBar"\)\.hidden = !open \|\| !confirmer/);
+  assert.match(app, /\$\("countOpenBox"\)\.hidden = !!open \|\| !manager/);
+  assert.ok(html.includes('id="countClosedNote"') && html.includes('id="countConfirmNote"'));
 });

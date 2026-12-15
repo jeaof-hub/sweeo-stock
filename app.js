@@ -75,9 +75,9 @@
   }
 
   /* ---------- helpers ---------- */
-  function toast(msg) {
+  function toast(msg, ms = 2800) {
     const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); t.textContent = msg;
-    document.body.appendChild(t); setTimeout(() => t.remove(), 2800);
+    document.body.appendChild(t); setTimeout(() => t.remove(), ms);
   }
   const openDlg = d => { if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute("open", ""); };
   document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => b.closest("dialog").close()));
@@ -852,7 +852,11 @@
     countLoadTimer = setTimeout(async () => {
       const wasOpen = stockCount?.id;
       try { await loadStockCount(); } catch (_) { return; }
-      if (wasOpen && !stockCount) { reload(); return; }   // round closed: adjustments changed balances
+      if (wasOpen && !stockCount) {   // round closed (maybe on another device): say who closed it, then reload balances
+        const msg = SC.closedNotice(stockCountHistory.find(r => r.id === wasOpen), id => staffNames[id], session?.user?.id);
+        if (msg) { $("countClosedNote").textContent = t(msg); $("countClosedNote").hidden = false; toast(t(msg), 8000); }
+        reload(); return;
+      }
       renderCountBanner(); if (!$("viewCount").hidden) renderCountSafe();
     }, 500);
   }
@@ -895,12 +899,14 @@
   function renderCount() {
     if (!SC.canCount(currentRole)) return;
     countRenderPending = false;
-    const confirmer = SC.canConfirm(currentRole), open = stockCount;
-    $("countOpenBox").hidden = !!open || !confirmer;
-    $("countNone").hidden = !!open || confirmer;
+    const manager = SC.canManage(currentRole), confirmer = SC.canConfirm(currentRole), open = stockCount;
+    $("countOpenBox").hidden = !!open || !manager;
+    $("countNone").hidden = !!open || manager;
     $("countActive").hidden = !open;
-    $("countCsvBtn").hidden = !open || !confirmer;
+    $("countCsvBtn").hidden = !open || !manager;
     $("countConfirmBar").hidden = !open || !confirmer;
+    $("countConfirmNote").hidden = !open || confirmer;
+    if (open) $("countClosedNote").hidden = true;
     renderCountHistory();
     if (!open) {
       $("countSource").textContent = ""; if (!$("countDate").value) $("countDate").value = today();
@@ -930,7 +936,7 @@
   function renderCountHistory() {
     const box = $("countHistoryBox"), list = stockCountHistory.slice(0, 20);
     box.hidden = !list.length;
-    $("countHistory").innerHTML = list.map(r => `<div class="count-history-row"><span><b data-no-translate>${esc(r.title)}</b><small>${esc(thDate(r.count_date))} · ${esc(r.status === "applied" ? t(`ปรับยอดแล้ว ${fmt(r.adjusted_items || 0)} รายการ`) : t("ยกเลิก"))} · ${esc(staffNames[r.closed_by] || "–")}</small></span>${SC.canConfirm(currentRole) ? `<button class="btn sm" type="button" data-count-csv="${esc(r.id)}">CSV</button>` : ""}</div>`).join("");
+    $("countHistory").innerHTML = list.map(r => `<div class="count-history-row"><span><b data-no-translate>${esc(r.title)}</b><small>${esc(thDate(r.count_date))} · ${esc(r.status === "applied" ? t(`ปรับยอดแล้ว ${fmt(r.adjusted_items || 0)} รายการ`) : t("ยกเลิก"))} · ${esc(staffNames[r.closed_by] || "–")}</small></span>${SC.canManage(currentRole) ? `<button class="btn sm" type="button" data-count-csv="${esc(r.id)}">CSV</button>` : ""}</div>`).join("");
   }
   async function saveCountInput(input) {
     if (!stockCount) return;
@@ -979,7 +985,7 @@
     renderCount();
   });
   $("countOpenBtn").onclick = async () => {
-    if (!SC.canConfirm(currentRole)) return;
+    if (!SC.canManage(currentRole)) return;
     $("countOpenMsg").textContent = "";
     if (!confirm(t("เปิดรอบนับตอนนี้? ระหว่างนับจะรับเข้า เบิกจ่าย และรับคืนไม่ได้ (รวมใน LINE) จนกว่าจะยืนยันหรือยกเลิกรอบนับ"))) return;
     $("countOpenBtn").disabled = true;

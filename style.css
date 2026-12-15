@@ -438,6 +438,7 @@ body.delivery-note-open{overflow:hidden}
 .count-banner{background:var(--amber-soft);border:1px solid var(--amber);color:var(--ink);font-weight:600;cursor:pointer}
 .count-warn{background:var(--amber-soft);border:1px solid var(--amber);border-radius:12px;padding:10px 12px;font-size:.9rem;margin:0 0 12px}
 .count-empty{color:var(--muted);padding:18px 0}
+.count-closed{background:var(--info-soft);border:1px solid var(--info);color:var(--ink);border-radius:10px;padding:10px 12px;margin:0 0 12px;font-weight:600}
 .count-actions-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0}
 #countFilters,#countDepts{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 8px}
 #countFilters .chip,#countDepts .chip{flex:0 0 auto;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:6px 12px;font:inherit;font-size:.85rem;cursor:pointer}

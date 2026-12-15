@@ -2,9 +2,20 @@
 (function (root) {
   "use strict";
   const COUNTERS = ["counter", "warehouse", "admin", "owner", "founder"];   // counter = ผู้ตรวจนับ (migration 42)
-  const CONFIRMERS = ["admin", "owner", "founder"];
+  const MANAGERS = ["admin", "owner", "founder"];     // open a round, download CSV
+  const CONFIRMERS = ["owner", "founder"];             // confirm (apply) or cancel a round (migration 45)
   const canCount = role => COUNTERS.includes(role);
+  const canManage = role => MANAGERS.includes(role);
   const canConfirm = role => CONFIRMERS.includes(role);
+  // Message for other devices when the open round disappears. round: the closed round if this user can still read it
+  // (counters cannot), nameOf(id) -> display name, me: own user id. Returns null when this user closed it.
+  function closedNotice(round, nameOf, me) {
+    if (round && me && round.closed_by === me) return null;
+    const who = round && nameOf(round.closed_by);
+    if (round?.status === "applied") return who ? `${who} ยืนยันปรับยอดรอบนับแล้ว ปรับ ${Number(round.adjusted_items) || 0} รายการ` : `ยืนยันปรับยอดรอบนับแล้ว ปรับ ${Number(round.adjusted_items) || 0} รายการ`;
+    if (round?.status === "cancelled") return who ? `${who} ยกเลิกรอบนับแล้ว` : "รอบนับถูกยกเลิกแล้ว";
+    return "รอบนับถูกปิดแล้ว";
+  }
 
   // items: active items [{id, model, code, ...}], balanceOf(id) -> number, lines: [{item_id, counted_qty, counted_by, counted_at, system_qty}]
   // For an applied round the stored system_qty is used, so the result shows what was adjusted at the time.
@@ -73,5 +84,5 @@
   // Quantity the "✓ ตรง" button fills in: the system balance, only when it is a whole number 0 or more.
   const matchQty = bal => { const n = Number(bal); return Number.isInteger(n) && n >= 0 ? n : null; };
 
-  root.SWEEO_STOCK_COUNT = { canCount, canConfirm, summarize, filterRows, parseQty, toCsv, matchQty, deptList, inDepts };
+  root.SWEEO_STOCK_COUNT = { canCount, canManage, canConfirm, closedNotice, summarize, filterRows, parseQty, toCsv, matchQty, deptList, inDepts };
 })(typeof window === "undefined" ? globalThis : window);

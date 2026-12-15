@@ -15,13 +15,13 @@ const lists = [{id:'lst-1',name:'ERP TH110 สิ้นปี 2569',source:'erp'
 const listItems = [{list_id:'lst-1',item_id:'i-b',erp_code:'C-B',erp_qty:10,erp_tags:'000002',sort_order:1},{list_id:'lst-1',item_id:'i-a',erp_code:'C-A',erp_qty:100,erp_tags:'000001',sort_order:2}];
 const lines = [{count_id:'cnt-1',item_id:'i-b',counted_qty:8,counted_by:'u-warehouse',counted_at:'2026-12-12T02:00:00Z'}];
 const mock = (role, open) => `window.testRpc=[];window.supabase={createClient(){
- const tables={items:${JSON.stringify(items)},movements:${JSON.stringify(movements)},stock_audit:[],dispatch_requests:[],dispatch_request_lines:[],dispatch_line_additions:[],invoices:[],customers:[],customer_aliases:[],dispatch_returns:[],
+ const tables=window.testTables={items:${JSON.stringify(items)},movements:${JSON.stringify(movements)},stock_audit:[],dispatch_requests:[],dispatch_request_lines:[],dispatch_line_additions:[],invoices:[],customers:[],customer_aliases:[],dispatch_returns:[],
   stock_counts:${JSON.stringify(open ? [open === 'list' ? {...openRound, list_id:'lst-1'} : openRound, pastRound] : [pastRound])},stock_count_lists:${JSON.stringify(lists)},stock_count_list_items:${JSON.stringify(listItems)},stock_count_lines:${JSON.stringify(open ? lines : [])}};
  function query(data,error=null){const q={then(a,b){return Promise.resolve({data:error?null:JSON.parse(JSON.stringify(data)),error}).then(a,b)}};for(const k of ['select','eq','is','not','order','range','limit','abortSignal','lt','in'])q[k]=()=>q;return q;}
  return {
   rpc(name,args){window.testRpc.push({name,args});const data=name==='my_role'?'${role}':name==='my_username'?'${role}':name==='staff_display_names'?[{user_id:'u-warehouse',name:'Wichai'},{user_id:'u-admin',name:'Anong'},{user_id:'u-owner',name:'Boss'}]:name==='dashboard_summary'?{}:name==='apply_stock_count'?{counted:2,adjusted:2,qty_in:0,qty_out:3}:name==='open_stock_count'?'cnt-9':name==='stock_count_items'?(${role === 'counter' ? 'true' : 'false'}?tables.items.map(({id,code,model,spec,type,dept,loc,sort_order})=>({id,code,model,spec,type,dept,loc,sort_order,bal:id==='i-a'?95:id==='i-b'?10:4})):null):[];window.testRpcNames=(window.testRpcNames||[]).concat(name);return query(data)},
   from(name){window.testFrom=(window.testFrom||[]).concat(name);if(${role === 'auditor' ? 'true' : 'false'}&&name.startsWith('stock_count'))return query(null,{message:'permission denied'});return query(tables[name]||[])},
-  channel(){const c={on(){return c},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return c}};return c},removeChannel(){},realtime:{setAuth(){}},
+  channel(){const c={on(e,o,cb){(window.testRt=window.testRt||[]).push({table:o&&o.table,cb});return c},subscribe(cb){setTimeout(()=>cb('SUBSCRIBED'),0);return c}};return c},removeChannel(){},realtime:{setAuth(){}},
   auth:{onAuthStateChange(cb){setTimeout(()=>cb('INITIAL_SESSION',{access_token:'t',user:{id:'u-${role}',email:'${role}@example.test'}}),0)},signOut(){return Promise.resolve()},getSession(){return Promise.resolve({data:{session:{access_token:'t'}},error:null})}}
  };
 }};`;
@@ -88,8 +88,23 @@ async function open(browser, role, isOpen, lang) {
    assert.deepEqual(errors, []);
    await page.close();
   }
-  { // admin sees differences and confirms
-   const {page,errors,dialogs} = await open(browser, 'admin', true);
+  { // admin counts and downloads CSV but cannot confirm (migration 45); sees who closed the round
+   const {page,errors} = await open(browser, 'admin', true);
+   await page.click('#tabCount');
+   assert.equal(await page.locator('#countConfirmBar').isVisible(), false, 'admin has no confirm/cancel');
+   assert.equal(await page.locator('#countConfirmNote').isVisible(), true);
+   assert.equal(await page.locator('#countCsvBtn').isVisible(), true);
+   await page.evaluate(() => { const r = testTables.stock_counts.find(x => x.id === 'cnt-1'); Object.assign(r, {status:'applied', closed_by:'u-owner', closed_at:'2026-12-12T09:00:00Z', adjusted_items:8}); testRt.filter(h => h.table === 'stock_counts').forEach(h => h.cb({})); });
+   await page.waitForSelector('#countClosedNote:not([hidden])');
+   assert.equal(await page.locator('#countClosedNote').innerText(), 'Boss ยืนยันปรับยอดรอบนับแล้ว ปรับ 8 รายการ');
+   assert.match(await page.locator('.toast').first().innerText(), /Boss ยืนยันปรับยอดรอบนับแล้ว/);
+   await page.waitForFunction(() => !document.querySelector('#countBanner') || document.querySelector('#countBanner').hidden);
+   assert.equal(await page.locator('#countOpenBox').isVisible(), true);
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
+  { // owner sees differences and confirms
+   const {page,errors,dialogs} = await open(browser, 'owner', true);
    assert.equal(await page.locator('#outBtn').isVisible(), false, 'stock actions hidden during a count');
    await page.click('#tabCount');
    assert.match(await page.locator('[data-count-row="i-b"]').innerText(), /ในระบบ\s*10[\s\S]*-2/);

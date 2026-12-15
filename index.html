@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=count-list-1">
+<link rel="stylesheet" href="style.css?v=count-confirm-1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
@@ -168,6 +168,7 @@
       <div class="f full"><label for="countScope">สินค้าที่จะนับ</label><select id="countScope"></select></div></div>
       <div class="count-actions-row"><button class="btn primary" id="countOpenBtn" type="button">เปิดรอบนับ</button><span class="msg" id="countOpenMsg"></span></div>
     </div>
+    <p class="count-closed" id="countClosedNote" role="status" hidden></p>
     <p class="count-empty" id="countNone" hidden>ยังไม่มีรอบนับที่เปิดอยู่ ให้แอดมิน เจ้าของ หรือผู้ก่อตั้งเปิดรอบนับก่อน</p>
     <div id="countActive" hidden>
       <div class="value-cards" id="countCards"></div>
@@ -183,6 +184,7 @@
       </div>
       <p class="count" id="countCount"></p>
       <div id="countList" aria-live="polite"></div>
+      <p class="count-empty" id="countConfirmNote" hidden>นับครบแล้วแจ้งเจ้าของหรือผู้ก่อตั้งให้กดยืนยันปรับยอด</p>
       <div class="count-actions-row" id="countConfirmBar" hidden><button class="btn primary" id="countApplyBtn" type="button">ยืนยันปรับยอดตามผลนับ</button><button class="btn" id="countCancelBtn" type="button">ยกเลิกรอบนับ</button><span class="msg" id="countMsg"></span></div>
     </div>
     <details class="value-missing" id="countHistoryBox" hidden><summary>รอบนับที่ผ่านมา</summary><div id="countHistory"></div></details>
@@ -459,8 +461,8 @@
 <datalist id="invoiceCustomerList"></datalist>
 <datalist id="endCustList"></datalist>
 
-<script src="i18n-zh-TW.js?v=count-list-1"></script>
-<script src="i18n.js?v=count-list-1"></script>
+<script src="i18n-zh-TW.js?v=count-confirm-1"></script>
+<script src="i18n.js?v=count-confirm-1"></script>
 <script src="pwa.js?v=1"></script>
 <script src="delivery-note.js?v=end-customer-1"></script>
 <script src="delivery-pdf.js?v=1"></script>
@@ -471,8 +473,8 @@
 <script src="price-list.js?v=1"></script>
 <script src="customers.js?v=1"></script>
 <script src="stock-value.js?v=1"></script>
-<script src="stock-count.js?v=4"></script>
+<script src="stock-count.js?v=5"></script>
 <script src="production-orders.js?v=1"></script>
-<script src="app.js?v=count-list-1"></script>
+<script src="app.js?v=count-confirm-1"></script>
 </body>
 </html>

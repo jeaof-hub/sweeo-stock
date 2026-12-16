@@ -132,6 +132,28 @@ async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micr
    assert.deepEqual(errors, []);
    await page.close();
   }
+  { // customer name: suggestions under the field while typing
+   const {page,errors} = await open(browser, 'owner');
+   await page.click('#outBtn'); await page.waitForSelector('#dEntry[open]');
+   await page.evaluate(() => { document.getElementById('eMore').open = true;
+     document.getElementById('custList').innerHTML = ['Pinewood Trading Co.,Ltd.','Triplex Lamp Supply Co.,Ltd.','Shop Pine','ABC HOME CENTER Co.,LTD.'].map(v => `<option value="${v}">`).join(''); });
+   await page.click('#eCust');
+   assert.equal(await page.getAttribute('#eCust', 'list'), null, 'native datalist switched off');
+   await page.keyboard.type('pine');
+   await page.waitForSelector('#eCust + .suggest:not([hidden]) li');
+   assert.deepEqual(await page.$$eval('#eCust + .suggest li', l => l.map(x => x.textContent)), ['Pinewood Trading Co.,Ltd.', 'Shop Pine']);
+   await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter');
+   assert.equal(await page.inputValue('#eCust'), 'Shop Pine');
+   assert.equal(await page.locator('#eCust + .suggest').isHidden(), true);
+   await page.fill('#eCust', ''); await page.keyboard.type('trip');
+   await page.waitForSelector('#eCust + .suggest:not([hidden]) li');
+   const fits = await page.evaluate(() => { const b = document.querySelector('#eCust + .suggest').getBoundingClientRect(), i = document.getElementById('eCust').getBoundingClientRect(); return Math.abs(b.left - i.left) < 2 && Math.abs(b.width - i.width) < 2; });
+   assert.ok(fits, 'list lines up with the field');
+   await page.locator('#eCust + .suggest li').first().dispatchEvent('pointerdown');
+   assert.equal(await page.inputValue('#eCust'), 'Triplex Lamp Supply Co.,Ltd.');
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
   console.log('micro-ux browser regression: PASS');
  } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

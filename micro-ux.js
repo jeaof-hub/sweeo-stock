@@ -108,6 +108,71 @@
     });
   }
 
+  /* ---------- type-ahead suggestions ---------- */
+  // Every <input list="…"> gets the app's own suggestion list under it while typing (iPhone barely shows a datalist).
+  // Options still come from the same <datalist>, so the app keeps filling it as before.
+  const norm = v => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
+  function rankSuggestions(query, options, limit = 8) {
+    const q = norm(query); if (!q) return [];
+    const scored = [];
+    for (const o of options) {
+      const v = norm(o.value), l = norm(o.label); if (!v) continue;
+      let score = -1;
+      if (v === q) score = 0; else if (v.startsWith(q)) score = 1;
+      else if (v.split(/[\s,./()-]+/).some(w => w.startsWith(q))) score = 2;
+      else if (v.includes(q)) score = 3; else if (l && l.includes(q)) score = 4;
+      if (score >= 0) scored.push({ ...o, score });
+    }
+    scored.sort((a, b) => a.score - b.score || a.value.length - b.value.length || a.value.localeCompare(b.value));
+    const seen = new Set();
+    return scored.filter(o => !seen.has(o.value) && seen.add(o.value)).slice(0, limit);
+  }
+  let suggestSeq = 0;
+  function attachSuggest(input) {
+    if (input.dataset.suggest) return;
+    const listId = input.getAttribute("list"); if (!listId) return;
+    input.dataset.suggest = listId; input.removeAttribute("list");          // no second, native list
+    const host = input.parentElement; host.classList.add("suggest-host");
+    const box = doc.createElement("ul"); box.className = "suggest"; box.id = `suggest-${++suggestSeq}`; box.setAttribute("role", "listbox"); box.hidden = true;
+    input.after(box);
+    input.setAttribute("role", "combobox"); input.setAttribute("aria-autocomplete", "list"); input.setAttribute("aria-controls", box.id); input.setAttribute("aria-expanded", "false");
+    let items = [], active = -1;
+    const options = () => [...(doc.getElementById(listId)?.options || [])].map(o => ({ value: o.value, label: o.label && o.label !== o.value ? o.label : (o.textContent && o.textContent !== o.value ? o.textContent : "") }));
+    const close = () => { box.hidden = true; box.replaceChildren(); items = []; active = -1; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); };
+    const mark = i => { active = i; [...box.children].forEach((li, j) => li.setAttribute("aria-selected", String(j === i))); if (i >= 0) { input.setAttribute("aria-activedescendant", box.children[i].id); box.children[i].scrollIntoView?.({ block: "nearest" }); } };
+    const choose = i => {
+      const o = items[i]; if (!o) return;
+      input.value = o.value; close();
+      input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true }));
+    };
+    const open = () => {
+      items = rankSuggestions(input.value, options());
+      if (!items.length || (items.length === 1 && norm(items[0].value) === norm(input.value))) { close(); return; }
+      box.replaceChildren(...items.map((o, i) => {
+        const li = doc.createElement("li"); li.id = `${box.id}-${i}`; li.setAttribute("role", "option");
+        const b = doc.createElement("span"); b.textContent = o.value; li.appendChild(b);
+        if (o.label) { const sm = doc.createElement("small"); sm.textContent = o.label; li.appendChild(sm); }
+        li.addEventListener("pointerdown", e => { e.preventDefault(); choose(i); });   // keep focus in the field
+        return li;
+      }));
+      box.style.top = `${input.offsetTop + input.offsetHeight + 2}px`; box.style.left = `${input.offsetLeft}px`; box.style.width = `${input.offsetWidth}px`;
+      box.hidden = false; input.setAttribute("aria-expanded", "true"); mark(-1);
+    };
+    input.addEventListener("input", e => { if (e.isTrusted || e.inputType) open(); });
+    input.addEventListener("keydown", e => {
+      if (box.hidden) { if (e.key === "ArrowDown" && input.value) { open(); e.preventDefault(); } return; }
+      if (e.key === "ArrowDown") { mark(Math.min(items.length - 1, active + 1)); e.preventDefault(); }
+      else if (e.key === "ArrowUp") { mark(Math.max(-1, active - 1)); e.preventDefault(); }
+      else if (e.key === "Enter" && active >= 0) { choose(active); e.preventDefault(); }
+      else if (e.key === "Escape") { close(); e.preventDefault(); e.stopPropagation(); }
+    });
+    input.addEventListener("blur", () => setTimeout(close, 120));
+  }
+  function autoSuggest(scope = doc) {
+    scope.querySelectorAll("input[list]").forEach(attachSuggest);
+    scope.addEventListener("focusin", e => { if (e.target.matches?.("input[list]")) attachSuggest(e.target); });   // fields added later
+  }
+
   /* ---------- pull to refresh ---------- */
   const isStandalone = () => root.matchMedia?.("(display-mode: standalone)").matches || root.navigator?.standalone === true;
   function scrollableParentAtTop(el) {
@@ -143,5 +208,5 @@
     return indicator;
   }
 
-  root.SWEEO_UX = { lockScrollWhileDialogOpen, watchBusyButtons, bumpOnIncrease, holdToConfirm, confirmHold, pullToRefresh, numberIn, isStandalone };
+  root.SWEEO_UX = { autoSuggest, rankSuggestions, attachSuggest, lockScrollWhileDialogOpen, watchBusyButtons, bumpOnIncrease, holdToConfirm, confirmHold, pullToRefresh, numberIn, isStandalone };
 })(window);

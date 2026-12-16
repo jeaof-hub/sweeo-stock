@@ -317,6 +317,7 @@
   $("refreshBtn").onclick = () => manualRefresh($("refreshBtn"));
   UX.watchBusyButtons();                                  // spinner on a button while its own save runs
   UX.lockScrollWhileDialogOpen();                         // page behind a dialog stays still
+  UX.autoSuggest();                                       // suggestions under customer / dept / item fields while typing
   UX.bumpOnIncrease($("pendingBadge")); UX.bumpOnIncrease($("invoiceBadge"));
   UX.pullToRefresh({ onRefresh: () => manualRefresh($("refreshBtn")) });   // installed app only
 

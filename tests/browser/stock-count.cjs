@@ -117,9 +117,25 @@ async function open(browser, role, isOpen, lang) {
    const download = page.waitForEvent('download');
    await page.click('#countCsvBtn');
    assert.equal((await download).suggestedFilename(), 'stock-count-2026-12-12.csv');
+   // hold to confirm: the summary is on screen; a tap or an early release does nothing
+   assert.match(await page.locator('#countApplySummary').innerText(), /ยืนยันปรับยอด 2 รายการที่ไม่ตรงระบบ \(เพิ่ม 1 \/ ลด 2 ชิ้น\).*กดค้างไว้ 1\.5 วินาที/);
+   const applyCalls = () => page.evaluate(() => testRpc.filter(c => c.name === 'apply_stock_count').length);
    await page.click('#countApplyBtn');
+   await page.waitForTimeout(300);
+   assert.equal(await applyCalls(), 0, 'a tap does not confirm');
+   const box = await page.locator('#countApplyBtn').boundingBox();
+   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.mouse.down(); await page.waitForTimeout(700); await page.mouse.up();
+   await page.waitForTimeout(300);
+   assert.equal(await applyCalls(), 0, 'released early does not confirm');
+   // keyboard: Enter falls back to the confirm dialog with the full summary
+   await page.focus('#countApplyBtn'); await page.keyboard.press('Enter');
    await page.waitForFunction(() => testRpc.some(c => c.name === 'apply_stock_count'));
    assert.match(dialogs.at(-1), /ยืนยันปรับยอด 2 รายการที่ไม่ตรงระบบ \(เพิ่ม 1 \/ ลด 2 ชิ้น\) จากที่นับแล้ว 2 รายการ; อีก 1 รายการ/);
+   // pointer: a full 1.5 s hold confirms once
+   await page.waitForSelector('#countApplyBtn:not([disabled])');
+   const box2 = await page.locator('#countApplyBtn').boundingBox();
+   if (box2) { await page.mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2); await page.mouse.down(); await page.waitForTimeout(1700); await page.mouse.up();
+     await page.waitForFunction(() => testRpc.filter(c => c.name === 'apply_stock_count').length === 2); }
    assert.deepEqual(await page.evaluate(() => testRpc.find(c => c.name === 'apply_stock_count').args), {p_count:'cnt-1'});
    assert.deepEqual(errors, []);
    await page.close();

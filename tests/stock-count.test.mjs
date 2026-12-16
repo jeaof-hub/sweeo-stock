@@ -95,7 +95,8 @@ test("department chips wiring: remembered per device, confirm dialog still cover
   const [app, html] = await Promise.all(["app.js", "index.html"].map(f => readFile(new URL("../" + f, import.meta.url), "utf8")));
   assert.match(html, /<div class="chips" id="countDepts" role="group" aria-label="เลือกแผนกที่นับ" hidden><\/div>/);
   assert.ok(app.includes('localStorage.setItem("sweeo-count-depts"'));
-  assert.match(app, /\$\("countApplyBtn"\)\.onclick[\s\S]*?const s = countSummary\(\);/);
+  assert.match(app, /async function applyCount\(\) \{[\s\S]*?const s = countSummary\(\);/);
+  assert.match(app, /UX\.holdToConfirm\(\$\("countApplyBtn"\), \{ onConfirm: applyCount, keyboardConfirm: \(\) => applyCountText\(countSummary\(\)\)/);
   assert.match(app, /function renderCountCards\(\) \{\s*if \(!stockCount\) return;\s*const s = countSummary\(true\);/);
 });
 

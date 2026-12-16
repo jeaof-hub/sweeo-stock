@@ -44,6 +44,7 @@
   const SC = window.SWEEO_STOCK_COUNT;
   const PO = window.SWEEO_PRODUCTION_ORDERS;
   const LIC = window.SWEEO_LINE_ITEM_CHANGE;   // migration 46
+  const UX = window.SWEEO_UX;
   let prodOrders = [], prodLines = [], prodEval = [], onOrder = new Map();   // migration 43: ordered from the factory, waiting for goods
   let stockCount = null, stockCountLines = [], stockCountHistory = [], stockCountLists = [], stockCountListItems = [], countFilter = "all", countRenderPending = false, countLoadTimer = null;   // migration 41
   let countDepts = (() => { try { const v = JSON.parse(localStorage.getItem("sweeo-count-depts") || "[]"); return Array.isArray(v) ? v.filter(d => typeof d === "string") : []; } catch (_) { return []; } })();   // department chips, remembered on this device
@@ -314,6 +315,9 @@
     }
   }
   $("refreshBtn").onclick = () => manualRefresh($("refreshBtn"));
+  UX.watchBusyButtons();                                  // spinner on a button while its own save runs
+  UX.bumpOnIncrease($("pendingBadge")); UX.bumpOnIncrease($("invoiceBadge"));
+  UX.pullToRefresh({ onRefresh: () => manualRefresh($("refreshBtn")) });   // installed app only
 
   /* ---------- auth / mode ---------- */
   async function applySession(s) {
@@ -927,6 +931,7 @@
     $("countActive").hidden = !open;
     $("countCsvBtn").hidden = !open || !manager;
     $("countConfirmBar").hidden = !open || !confirmer;
+    if (open && confirmer) { const cs = countSummary(); $("countApplySummary").textContent = cs.counted ? applyCountText(cs) + " · " + t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") : t("ยังไม่มีผลนับ"); }
     $("countConfirmNote").hidden = !open || confirmer;
     if (open) $("countClosedNote").hidden = true;
     renderCountHistory();
@@ -1017,26 +1022,30 @@
     $("countTitle").value = ""; toast(t("เปิดรอบนับแล้ว"));
     await loadStockCount(); renderCountBanner(); renderCount();
   };
-  $("countApplyBtn").onclick = async () => {
+  // Confirming or cancelling a round is final for everyone, so both buttons need a 1.5 s hold (keyboard: confirm dialog).
+  const applyCountText = s => t(`ยืนยันปรับยอด ${fmt(s.diffItems)} รายการที่ไม่ตรงระบบ (เพิ่ม ${fmt(s.plus)} / ลด ${fmt(s.minus)} ชิ้น) จากที่นับแล้ว ${fmt(s.counted)} รายการ; อีก ${fmt(s.todo)} รายการที่ยังไม่นับจะคงยอดเดิม แล้วปิดรอบนับ`);
+  async function applyCount() {
     if (!stockCount || !SC.canConfirm(currentRole)) return;
     $("countMsg").textContent = "";
     const s = countSummary();
     if (!s.counted) { $("countMsg").textContent = t("ยังไม่มีผลนับ"); return; }
-    if (!confirm(t(`ยืนยันปรับยอด ${fmt(s.diffItems)} รายการที่ไม่ตรงระบบ (เพิ่ม ${fmt(s.plus)} / ลด ${fmt(s.minus)} ชิ้น) จากที่นับแล้ว ${fmt(s.counted)} รายการ; อีก ${fmt(s.todo)} รายการที่ยังไม่นับจะคงยอดเดิม แล้วปิดรอบนับ`))) return;
     $("countApplyBtn").disabled = true;
     const { data, error } = await sb.rpc("apply_stock_count", { p_count: stockCount.id });
     $("countApplyBtn").disabled = false;
     if (error) { $("countMsg").textContent = dbErr(error); return; }
     toast(t(`ปรับยอดแล้ว ${fmt(Number(data?.adjusted) || 0)} รายการ ปิดรอบนับแล้ว`));
     stockCount = null; reload();
-  };
-  $("countCancelBtn").onclick = async () => {
+  }
+  async function cancelCount() {
     if (!stockCount || !SC.canConfirm(currentRole)) return;
-    if (!confirm(t("ยกเลิกรอบนับ? ผลนับที่กรอกไว้จะไม่ถูกนำไปปรับยอด และระบบจะกลับมารับเข้า/เบิกได้ตามปกติ"))) return;
+    $("countCancelBtn").disabled = true;
     const { error } = await sb.rpc("cancel_stock_count", { p_count: stockCount.id });
+    $("countCancelBtn").disabled = false;
     if (error) { $("countMsg").textContent = dbErr(error); return; }
     toast(t("ยกเลิกรอบนับแล้ว")); await loadStockCount(); renderCountBanner(); renderCount();
-  };
+  }
+  UX.holdToConfirm($("countApplyBtn"), { onConfirm: applyCount, keyboardConfirm: () => applyCountText(countSummary()), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") });
+  UX.holdToConfirm($("countCancelBtn"), { onConfirm: cancelCount, keyboardConfirm: () => t("ยกเลิกรอบนับ? ผลนับที่กรอกไว้จะไม่ถูกนำไปปรับยอด และระบบจะกลับมารับเข้า/เบิกได้ตามปกติ"), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") });
   async function downloadCountCsv(round, lines, depts = []) {
     const listRows = !round.list_id ? null : round.id === stockCount?.id ? stockCountListItems : await loadCountListItems(round.list_id);
     const csv = SC.toCsv(SC.summarize(countItems(listRows).filter(it => SC.inDepts(it, depts)), countBal, lines).rows, id => staffNames[id] || "");

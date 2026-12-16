@@ -11,12 +11,10 @@
 <script src="theme.js?v=zh-TW-1"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=count-confirm-1">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
+<link rel="stylesheet" href="style.css?v=item-change-1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
 <script src="config.js"></script>
 </head>
 <body>
@@ -412,6 +410,15 @@
   <div class="dlg-foot"><span class="msg" id="addLineMsg"></span><button class="btn" type="button" data-close>ยกเลิก</button><button class="btn primary" type="button" id="addLineSave">ส่งรออนุมัติ</button></div>
 </div></dialog>
 
+<dialog id="dItemChange" aria-labelledby="itemChangeTitle"><div class="dlg">
+  <div class="dlg-head"><div><h2 id="itemChangeTitle">แก้รหัสสินค้าในใบส่งของ</h2><p id="itemChangeSub"></p></div><button class="btn x" type="button" data-close>ปิด</button></div>
+  <div class="dlg-body"><p class="note">ใช้เมื่อลงสินค้าผิดรุ่น ระบบจะคืนยอดสินค้าเดิมและตัดยอดสินค้าใหม่แทน จำนวน วันที่ และ INV เท่าเดิม ประวัติการแก้จะแสดงใต้รายการนี้</p>
+    <div class="grid"><div class="f full"><label>สินค้าเดิม</label><p class="item-change-from" id="itemChangeFrom"></p></div>
+      <div class="f full"><label for="itemChangeTo">สินค้าที่ส่งจริง</label><input id="itemChangeTo" list="itemChangeList" autocomplete="off" placeholder="พิมพ์รุ่นหรือรหัสสินค้า แล้วเลือกจากรายการ"><datalist id="itemChangeList"></datalist></div>
+      <div class="f full"><label for="itemChangeReason">เหตุผล</label><input id="itemChangeReason" autocomplete="off" placeholder="เช่น ส่ง HB68-200H ไปจริง แต่ลงรหัสผิด"></div></div></div>
+  <div class="dlg-foot"><span class="msg" id="itemChangeMsg"></span><button class="btn" type="button" data-close>ยกเลิก</button><button class="btn primary" type="button" id="itemChangeSave">บันทึกการแก้</button></div>
+</div></dialog>
+
 <dialog id="dReturn" aria-labelledby="returnTitle"><div class="dlg">
   <div class="dlg-head"><div><h2 id="returnTitle">รับคืนสินค้า</h2><p id="returnSub"></p></div><button class="btn x" type="button" data-close>ปิด</button></div>
   <div class="dlg-body"><p class="note">ใส่จำนวนที่รับคืนของแต่ละรายการ ระบบจะบันทึกรับเข้าสต็อกโดยอ้างอิงเลขใบส่งของนี้ ถ้าบันทึกผิด ลบรายการรับเข้านั้นในแท็บประวัติได้</p>
@@ -461,20 +468,22 @@
 <datalist id="invoiceCustomerList"></datalist>
 <datalist id="endCustList"></datalist>
 
-<script src="i18n-zh-TW.js?v=count-confirm-1"></script>
-<script src="i18n.js?v=count-confirm-1"></script>
-<script src="pwa.js?v=1"></script>
+<script src="i18n-zh-TW.js?v=item-change-1"></script>
+<script src="i18n.js?v=item-change-1"></script>
+<script src="pwa.js?v=2"></script>
 <script src="delivery-note.js?v=end-customer-1"></script>
 <script src="delivery-pdf.js?v=1"></script>
+<script src="lazy-lib.js?v=1"></script>
 <script src="scanner.js?v=phase-5-3"></script>
 <script src="realtime-lifecycle.js?v=1"></script>
-<script src="manual.js?v=1"></script>
+<script src="manual.js?v=3"></script>
 <script src="dispatch-view.js?v=void-line-1"></script>
 <script src="price-list.js?v=1"></script>
 <script src="customers.js?v=1"></script>
 <script src="stock-value.js?v=1"></script>
 <script src="stock-count.js?v=5"></script>
 <script src="production-orders.js?v=1"></script>
-<script src="app.js?v=count-confirm-1"></script>
+<script src="line-item-change.js?v=1"></script>
+<script src="app.js?v=item-change-1"></script>
 </body>
 </html>

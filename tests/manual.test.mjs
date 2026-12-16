@@ -41,10 +41,13 @@ test("manual rendering always passes marked output through DOMPurify", () => {
 });
 
 test("manual dependencies are pinned and content is not cached by the service worker", () => {
-  assert.match(html, /marked\/12\.0\.2\/marked\.min\.js/);
-  assert.match(html, /dompurify\/3\.1\.6\/purify\.min\.js/);
+  // Loaded on demand by lazy-lib.js the first time the manual opens (not in <head> any more).
+  const lazy = fs.readFileSync(new URL("../lazy-lib.js", import.meta.url), "utf8");
+  assert.match(lazy, /marked\/12\.0\.2\/marked\.min\.js/);
+  assert.match(lazy, /dompurify\/3\.1\.6\/purify\.min\.js/);
+  assert.doesNotMatch(html, /marked\.min\.js|purify\.min\.js|xlsx\.full\.min\.js/);
   const sw = fs.readFileSync(new URL("../sw.js", import.meta.url), "utf8");
-  assert.ok(sw.includes('"./manual.js?v=1"'));
+  assert.ok(sw.includes('"./manual.js?v=3"'));
   assert.doesNotMatch(sw, /app_manual_sections|body_md/);
 });
 

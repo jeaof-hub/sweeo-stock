@@ -46,6 +46,33 @@
     installButton.hidden = true;
   });
 
+  // Used by the ↻ button: if a newer app version is online, switch to it and reload the page (returns true).
+  // The page may have been open for days (installed app), so compare the deployed index.html with this one too.
+  const loadedVersion = () => document.querySelector('script[src*="app.js?v="]')?.getAttribute("src")?.match(/[?&]v=([^&]+)/)?.[1] || "";
+  async function checkForUpdate() {
+    if (!navigator.onLine) return false;
+    try {
+      const registration = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
+      if (registration) {
+        await registration.update().catch(() => {});
+        const waiting = registration.waiting;
+        if (waiting && navigator.serviceWorker.controller) { waiting.postMessage({ type: "SKIP_WAITING" }); return true; }   // controllerchange reloads
+      }
+      const response = await fetch(`./index.html?check=${Date.now()}`, { cache: "no-store" });
+      if (!response.ok) return false;
+      const deployed = (await response.text()).match(/app\.js\?v=([^"'&]+)/)?.[1] || "";
+      if (deployed && loadedVersion() && deployed !== loadedVersion()) {
+        reloadingForUpdate = true;
+        location.reload();
+        return true;
+      }
+    } catch (error) {
+      console.warn("Update check failed", error);
+    }
+    return false;
+  }
+  window.SWEEO_PWA = { checkForUpdate, loadedVersion };
+
   if ("serviceWorker" in navigator) {
     addEventListener("load", async () => {
       try {

@@ -32,7 +32,7 @@
   let entries = [];                // movements (not deleted)
   let deletedEntries = [];         // admin / owner / founder deleted entries
   let stockChanges = [];           // founder / owner change log
-  let dispatchRequests = [], dispatchLines = [], dispatchAdditions = [], dispatchReturns = [], pendingByItem = new Map();
+  let dispatchRequests = [], dispatchLines = [], dispatchAdditions = [], dispatchReturns = [], lineItemChanges = [], pendingByItem = new Map();
   let invoices = [];
   let customerList = [], customerIndex = new Map();   // customer master list (canonical names + aliases)
   const CUST = window.SWEEO_CUSTOMERS;
@@ -43,6 +43,7 @@
   let itemCosts = [];               // founder/owner only (RLS returns nothing to other roles)
   const SC = window.SWEEO_STOCK_COUNT;
   const PO = window.SWEEO_PRODUCTION_ORDERS;
+  const LIC = window.SWEEO_LINE_ITEM_CHANGE;   // migration 46
   let prodOrders = [], prodLines = [], prodEval = [], onOrder = new Map();   // migration 43: ordered from the factory, waiting for goods
   let stockCount = null, stockCountLines = [], stockCountHistory = [], stockCountLists = [], stockCountListItems = [], countFilter = "all", countRenderPending = false, countLoadTimer = null;   // migration 41
   let countDepts = (() => { try { const v = JSON.parse(localStorage.getItem("sweeo-count-depts") || "[]"); return Array.isArray(v) ? v.filter(d => typeof d === "string") : []; } catch (_) { return []; } })();   // department chips, remembered on this device
@@ -125,6 +126,8 @@
     }
     return out;
   }
+  // Same, in the { data, error } shape of a single query: Supabase answers at most 1,000 rows per request.
+  const fetchAllResult = (build, signal) => fetchAll(build, signal).then(data => ({ data }), error => ({ error }));
 
   /* ---------- compute ---------- */
   const statusOf = (bal, rop) => !rop ? "" : bal <= rop ? "red" : bal <= rop * 1.3 ? "amber" : "green";
@@ -157,27 +160,28 @@
     await loadStockCount(signal);
   }
   async function loadMember(signal) {
-    const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions, customerRows, aliasRows, costRows, demandRows, returnRows, poRows, poLineRows] = await Promise.all([
+    const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions, customerRows, aliasRows, costRows, demandRows, returnRows, poRows, poLineRows, itemChangeRows] = await Promise.all([
       fetchAll(() => sb.from("items").select("*").eq("active", true).order("id"), signal),
       fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,dispatch_request_line_id").is("deleted_at", null).order("id"), signal),
       canManageStock() ? fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,deleted_at,deleted_by").not("deleted_at", "is", null).order("deleted_at", { ascending: false }), signal) : Promise.resolve([]),
       withSignal(sb.rpc("staff_display_names"), signal),
       canManageUsers() ? withSignal(sb.from("stock_audit").select("id,occurred_at,actor_id,entity,entity_id,action,before_data,after_data").order("id", { ascending: false }).limit(201), signal) : Promise.resolve({ data: [] }),
-      withSignal(sb.from("dispatch_requests").select("*").order("created_at", { ascending: false }), signal),
-      withSignal(sb.from("dispatch_request_lines").select("*").order("item_id"), signal),
+      fetchAllResult(() => sb.from("dispatch_requests").select("*").order("created_at", { ascending: false }).order("id"), signal),
+      fetchAllResult(() => sb.from("dispatch_request_lines").select("*").order("item_id").order("id"), signal),
       withSignal(sb.rpc("dispatch_pending_totals"), signal),
       canManageInvoices() || currentRole === "warehouse"
         ? fetchAll(() => sb.from("invoices").select("*").order("inv_date", { ascending: false }), signal)
         : Promise.resolve([]),
       withSignal(sb.rpc("dashboard_summary"), signal),
-      canManageStock() ? withSignal(sb.from("dispatch_line_additions").select("*").order("requested_at", { ascending: false }), signal) : Promise.resolve({ data: [] }),
+      canManageStock() ? fetchAllResult(() => sb.from("dispatch_line_additions").select("*").order("requested_at", { ascending: false }).order("id"), signal) : Promise.resolve({ data: [] }),
       withSignal(sb.from("customers").select("*").order("name"), signal),
       withSignal(sb.from("customer_aliases").select("alias_key,alias,customer_id"), signal),
       priceView.canSeePrices(currentRole) ? withSignal(sb.from("item_costs").select("item_id,unit_cost,as_of,note"), signal) : Promise.resolve({ data: [] }),
       withSignal(sb.from("item_demand").select("*"), signal),
-      withSignal(sb.from("dispatch_returns").select("*"), signal),
+      fetchAllResult(() => sb.from("dispatch_returns").select("*").order("id"), signal),
       withSignal(sb.from("production_orders").select("*").order("order_date", { ascending: false }), signal),
-      withSignal(sb.from("production_order_lines").select("*"), signal)
+      withSignal(sb.from("production_order_lines").select("*"), signal),
+      fetchAllResult(() => sb.from("dispatch_line_item_changes").select("*").order("changed_at").order("id"), signal)
     ]);
     items = new Map(its.map(r => [r.id, r]));
     // Computed demand (migration 38) replaces the hand-set average and ROP; hand-set values stay as the fallback.
@@ -206,6 +210,7 @@
     itemCosts = costRows.error ? [] : (costRows.data || []);
     dispatchReturns = returnRows.error ? [] : (returnRows.data || []).map(x => ({ ...x, qty: Number(x.qty) }));   // before migration 39 the table is missing   // before migration 37 the table is missing
     prodOrders = poRows.error ? [] : poRows.data || []; prodLines = poLineRows.error ? [] : (poLineRows.data || []).map(l => ({ ...l, qty: Number(l.qty) }));   // before migration 43 the tables are missing
+    lineItemChanges = itemChangeRows.error ? [] : itemChangeRows.data || [];   // before migration 46 the table is missing
     await loadStockCount(signal);
   }
   const reloadCoordinator = window.SWEEO_REALTIME_LIFECYCLE.createReloadCoordinator({
@@ -251,6 +256,7 @@
       .on("postgres_changes", { event: "*", schema: "public", table: "dispatch_request_lines" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "dispatch_line_additions" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "dispatch_returns" }, scheduleReload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "dispatch_line_item_changes" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "invoices" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "production_orders" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "production_order_lines" }, scheduleReload)
@@ -291,7 +297,23 @@
   window.addEventListener("focus", resumeApp);
   window.addEventListener("online", () => { setConnectionState("reconnecting"); resumeApp(); });
   window.addEventListener("offline", () => { unsubscribe(false); stopPolling(); setConnectionState("offline"); });
-  $("refreshBtn").onclick = () => { if (isLive() && channelStatus !== "joined") subscribe(); reload(); };
+  // ↻ : take a newer app version if one is online, reconnect live updates, and reload all data, with visible progress.
+  async function manualRefresh(button) {
+    if (button.classList.contains("busy")) return;
+    button.classList.add("busy"); button.setAttribute("aria-busy", "true");
+    $("status").textContent = t("กำลังรีเฟรช");
+    try {
+      if (await window.SWEEO_PWA?.checkForUpdate?.()) { $("status").textContent = t("กำลังเปิดเวอร์ชันใหม่"); return; }
+      if (!navigator.onLine) { toast(t("ออฟไลน์ รีเฟรชไม่ได้")); return; }
+      if (isLive() && channelStatus !== "joined") subscribe(true);
+      const before = lastUpdated;
+      await reload();
+      toast(lastUpdated && lastUpdated !== before ? t("รีเฟรชข้อมูลแล้ว") : t("รีเฟรชไม่สำเร็จ ลองใหม่"));
+    } finally {
+      button.classList.remove("busy"); button.removeAttribute("aria-busy");
+    }
+  }
+  $("refreshBtn").onclick = () => manualRefresh($("refreshBtn"));
 
   /* ---------- auth / mode ---------- */
   async function applySession(s) {
@@ -1067,7 +1089,7 @@
   }
   $("priceQuery").addEventListener("input", renderPrices);
   $("priceChips").addEventListener("click", e => { const b = e.target.closest("[data-price-cat]"); if (!b) return; priceCategory = b.dataset.priceCat; renderPrices(); });
-  $("dashboardRefresh").onclick = reload;
+  $("dashboardRefresh").onclick = () => manualRefresh($("dashboardRefresh"));
   $("dashboardReorderLink").onclick = () => { statusFilter = "red"; setTab("stock"); renderAlerts(); renderList(); };
   $("viewDashboard").addEventListener("click", e => {
     const action = e.target.closest("[data-dashboard-action]")?.dataset.dashboardAction;
@@ -1216,8 +1238,9 @@
     const lineRows = lines.map(line => {
       const pending=line.qty_change_status==="pending",canReview=pending&&canManageStock()&&line.qty_change_requested_by!==session?.user.id;
       const detail=pending?`<small class="qty-change-detail">รออนุมัติแก้จำนวน ${fmt(line.approved_qty)} → ${fmt(line.qty_change_requested_qty)} ชิ้น · ${esc(line.qty_change_reason||"")}</small>`:line.qty_change_status==="rejected"?`<small class="void-detail">การแก้จำนวนถูกปฏิเสธ: ${esc(line.qty_change_rejection_reason||"")}</small>`:"";
-      const controls=line.voided_at?"":canReview?`<span class="line-actions"><button class="btn primary sm" type="button" data-qty-approve="${esc(line.id)}">อนุมัติจำนวนใหม่</button><button class="btn danger sm" type="button" data-qty-reject="${esc(line.id)}">ปฏิเสธ</button></span>`:canManageStock()&&request.status==="approved"&&!pending?`<span class="line-actions"><button class="btn sm" type="button" data-qty-edit="${esc(line.id)}">แก้ไขจำนวน</button><button class="btn danger sm" type="button" data-void-line="${esc(line.id)}">ลบรายการนี้</button></span>`:"";
-      return `<label class="${line.voided_at ? "voided" : pending ? "qty-change-pending" : ""}"><span>${esc(itemName(items.get(line.item_id)))}<small>${fmt(line.approved_qty ?? line.requested_qty)} ชิ้น${request.status === "approved" && !line.voided_at ? ` · ${esc(lineInvoiceLabel(line))}` : ""}</small>${returnDetail(line)}${detail}${line.voided_at ? `<small class="void-detail">ลบแล้ว: ${esc(line.void_reason)} · ${esc(staffNames[line.voided_by] || "พนักงาน")} · ${esc(new Date(line.voided_at).toLocaleString(locale))}</small>` : ""}</span>${controls}</label>`;
+      const swapBtn=LIC.canChange({role:currentRole,request,line,returned:returnedQty(line),countOpen:!!stockCount})?`<button class="btn sm" type="button" data-item-change="${esc(line.id)}">แก้รหัสสินค้า</button>`:"";
+      const controls=line.voided_at?"":canReview?`<span class="line-actions"><button class="btn primary sm" type="button" data-qty-approve="${esc(line.id)}">อนุมัติจำนวนใหม่</button><button class="btn danger sm" type="button" data-qty-reject="${esc(line.id)}">ปฏิเสธ</button></span>`:canManageStock()&&request.status==="approved"&&!pending?`<span class="line-actions"><button class="btn sm" type="button" data-qty-edit="${esc(line.id)}">แก้ไขจำนวน</button>${swapBtn}<button class="btn danger sm" type="button" data-void-line="${esc(line.id)}">ลบรายการนี้</button></span>`:"";
+      return `<label class="${line.voided_at ? "voided" : pending ? "qty-change-pending" : ""}"><span>${esc(itemName(items.get(line.item_id)))}<small>${fmt(line.approved_qty ?? line.requested_qty)} ชิ้น${request.status === "approved" && !line.voided_at ? ` · ${esc(lineInvoiceLabel(line))}` : ""}</small>${returnDetail(line)}${itemChangeDetail(line)}${detail}${line.voided_at ? `<small class="void-detail">ลบแล้ว: ${esc(line.void_reason)} · ${esc(staffNames[line.voided_by] || "พนักงาน")} · ${esc(new Date(line.voided_at).toLocaleString(locale))}</small>` : ""}</span>${controls}</label>`;
     }).join("");
     const hasPending=hasPendingRevision(request.id);
     const additionRows=request.status==="approved"&&canManageStock()?dispatchAdditions.filter(a=>a.request_id===request.id&&a.status!=="approved").map(additionRow).join(""):"";
@@ -1294,6 +1317,39 @@
     try{const{error}=await sb.rpc("void_dispatch_line",{p_line_id:lineId,p_reason:reason});if(error)throw error;$("dVoidLine").close();toast("ลบรายการและคืนยอดเข้าสต็อกแล้ว");await reload();}
     catch(error){$("voidLineMsg").textContent=dbErr(error);}finally{$("voidLineSave").disabled=false;}
   };
+  /* ---------- change the item on a delivery-note line (migration 46, owner/founder) ---------- */
+  function itemChangeDetail(line) {
+    return lineItemChanges.filter(c => c.line_id === line.id).map(c => `<small class="item-change-detail">${esc(t("แก้รหัสสินค้า"))}: ${esc(c.old_model || c.old_code)} → ${esc(c.new_model || c.new_code)} · ${esc(c.reason)} · ${esc(staffNames[c.changed_by] || "พนักงาน")} · ${esc(new Date(c.changed_at).toLocaleString(locale))}</small>`).join("");
+  }
+  function openItemChange(lineId) {
+    const line = dispatchLines.find(row => row.id === lineId), request = line && dispatchRequests.find(row => row.id === line.request_id);
+    if (!LIC.canChange({ role: currentRole, request, line, returned: line ? returnedQty(line) : 0, countOpen: !!stockCount })) return;
+    const dlg = $("dItemChange");
+    dlg.dataset.lineId = lineId;
+    $("itemChangeSub").textContent = `${request.delivery_note_no || "ใบส่งของ"} · ${request.customer || ""} · ${fmt(line.approved_qty)} ชิ้น`;
+    $("itemChangeFrom").textContent = itemName(items.get(line.item_id)) || line.model || line.code;
+    $("itemChangeList").innerHTML = LIC.options(items.values(), line.item_id).map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
+    $("itemChangeTo").value = ""; $("itemChangeReason").value = ""; $("itemChangeMsg").textContent = "";
+    openDlg(dlg); setTimeout(() => $("itemChangeTo").focus(), 0);
+  }
+  $("itemChangeSave").onclick = async () => {
+    const dlg = $("dItemChange"), line = dispatchLines.find(row => row.id === dlg.dataset.lineId);
+    const target = LIC.resolve($("itemChangeTo").value, items.values()), reason = $("itemChangeReason").value.trim();
+    $("itemChangeMsg").textContent = "";
+    if (!line) return;
+    if (!target) { $("itemChangeMsg").textContent = t("เลือกสินค้าจากรายการ (พิมพ์รุ่นหรือรหัสแล้วเลือก)"); return; }
+    if (target.id === line.item_id) { $("itemChangeMsg").textContent = t("เลือกสินค้าที่ต่างจากเดิม"); return; }
+    if (reason.length < 2) { $("itemChangeMsg").textContent = t("กรุณาระบุเหตุผลอย่างน้อย 2 ตัวอักษร"); return; }
+    const from = itemName(items.get(line.item_id)) || line.model, to = itemName(target);
+    if (!confirm(t(`เปลี่ยนสินค้า ${fmt(line.approved_qty)} ชิ้น จาก ${from} เป็น ${to}?\nระบบจะคืนยอด ${from} และตัดยอด ${to} แทน (จำนวน วันที่ และ INV เท่าเดิม)`))) return;
+    $("itemChangeSave").disabled = true;
+    try {
+      const { error } = await sb.rpc("change_dispatch_line_item", { p_line_id: line.id, p_item_id: target.id, p_reason: reason });
+      if (error) throw error;
+      dlg.close(); toast(t("แก้รหัสสินค้าแล้ว")); await reload();
+    } catch (error) { $("itemChangeMsg").textContent = dbErr(error); }
+    finally { $("itemChangeSave").disabled = false; }
+  };
   async function quantityChangeAction(button){
     const lineId=button.dataset.qtyEdit||button.dataset.qtyApprove||button.dataset.qtyReject,line=dispatchLines.find(row=>row.id===lineId);
     if(!line||!canManageStock())return;
@@ -1364,7 +1420,7 @@
   function revisionClick(e){const add=e.target.closest("[data-add-line]");if(add){openAddLine(add.dataset.addLine);return true;}const ab=e.target.closest("[data-add-approve],[data-add-reject],[data-add-cancel]");if(ab){additionAction(ab);return true;}return false;}
   function dispatchListClick(e){if(revisionClick(e))return;const qty=e.target.closest("[data-qty-edit],[data-qty-approve],[data-qty-reject]");if(qty)return quantityChangeAction(qty);const b=e.target.closest("[data-request-action]");if(b)dispatchAction(b);}
   $("pendingList").onclick = dispatchListClick; $("mineList").onclick = dispatchListClick;
-  $("deliveryNoteList").onclick = e => { if(revisionClick(e))return; const ret=e.target.closest("[data-return-request]"); if(ret) return openReturn(ret.dataset.returnRequest); const qty=e.target.closest("[data-qty-edit],[data-qty-approve],[data-qty-reject]");if(qty)return quantityChangeAction(qty);const voidButton=e.target.closest("[data-void-line]");if(voidButton)return openVoidLine(voidButton.dataset.voidLine);const b=e.target.closest("[data-request-action]"); if(b) dispatchAction(b); };
+  $("deliveryNoteList").onclick = e => { if(revisionClick(e))return; const ret=e.target.closest("[data-return-request]"); if(ret) return openReturn(ret.dataset.returnRequest); const qty=e.target.closest("[data-qty-edit],[data-qty-approve],[data-qty-reject]");if(qty)return quantityChangeAction(qty);const swap=e.target.closest("[data-item-change]");if(swap)return openItemChange(swap.dataset.itemChange);const voidButton=e.target.closest("[data-void-line]");if(voidButton)return openVoidLine(voidButton.dataset.voidLine);const b=e.target.closest("[data-request-action]"); if(b) dispatchAction(b); };
   $("deliveryNoteQuery").addEventListener("input", renderDeliveryNotes); $("deliveryNoteStatus").addEventListener("change", renderDeliveryNotes);
 
   function unresolvedInvoiceLines() {
@@ -2112,7 +2168,13 @@
   };
 
   /* ---------- export ---------- */
-  $("exportBtn").onclick = () => {
+  $("exportBtn").onclick = async () => {
+    const btn = $("exportBtn");
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try { await window.SWEEO_LAZY.load("xlsx"); }   // Excel library loads on first export only
+    catch (e) { toast(t(e.message || "โหลดไม่สำเร็จ")); return; }
+    finally { btn.disabled = false; }
     if (!canManageStock()) return;
     $("menuPop").hidden = true;
     if (typeof XLSX === "undefined") { toast("โหลดตัวสร้างไฟล์ Excel ไม่สำเร็จ"); return; }
@@ -2148,7 +2210,7 @@
     dialog: $("dManual"), content: $("manualContent"), toc: $("manualToc"),
     fallback: $("manualFallback"), status: $("manualStatus"),
     openButtons: [$("visitorManualBtn"), $("manualMenuBtn")], menuPop: $("menuPop"),
-    markedApi: window.marked, purifier: window.DOMPurify
+    loadRenderer: async () => { await window.SWEEO_LAZY.loadAll("marked", "dompurify"); return { markedApi: window.marked, purifier: window.DOMPurify }; }
   });
   let lastUser;
   sb.auth.onAuthStateChange((event, s) => {

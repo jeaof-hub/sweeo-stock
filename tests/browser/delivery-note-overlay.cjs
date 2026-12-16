@@ -7,6 +7,15 @@ const path = require('node:path');
 const base = process.env.BASE_URL || 'http://127.0.0.1:8765/';
 const output = process.env.SCREENSHOT_DIR || '/tmp/sweeo-delivery-overlay';
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+// Optional folder holding node_modules/html2canvas and node_modules/jspdf (npm i html2canvas@1.4.1 jspdf@2.5.1).
+const libDirs = [process.env.PDF_LIBS_DIR, path.join(__dirname, '../../node_modules')].filter(Boolean);
+function localLib(rel) {
+ for (const dir of libDirs) {
+  const file = path.join(dir.endsWith('node_modules') ? dir : path.join(dir, 'node_modules'), rel);
+  if (fs.existsSync(file)) return file;
+ }
+ return null;
+}
 
 const requests = [
  {id:'req-approved',status:'approved',requester_id:'owner-user',requester_role:'owner',document_date:'2026-10-08',delivery_date:'2026-10-08',delivery_note_no:'TD-00001',customer:'Approved customer',doc_no:'',note:'',created_at:'2026-10-08T02:00:00Z'},
@@ -40,7 +49,13 @@ window.supabase={createClient(){
     window.matchMedia=query=>query==='(display-mode: standalone)'?{matches:true,media:query,addEventListener(){},removeEventListener(){}}:original(query);
    });
    await page.route('https://fonts.googleapis.com/**',route=>route.abort());
-   await page.route('https://cdnjs.cloudflare.com/**',route=>/\/(html2canvas\/1\.4\.1\/html2canvas\.min|jspdf\/2\.5\.1\/jspdf\.umd\.min)\.js$/.test(route.request().url())?route.continue():route.fulfill({body:''}));
+   await page.route('https://cdnjs.cloudflare.com/**',route=>{
+    const url=route.request().url(), m=url.match(/\/(html2canvas)\/1\.4\.1\/html2canvas\.min\.js$|\/(jspdf)\/2\.5\.1\/jspdf\.umd\.min\.js$/);
+    if(!m) return route.fulfill({body:''});
+    // Serve the same released file from a local npm copy when there is one (offline / sandboxed CI); the page's SRI hash still checks it.
+    const local=localLib(m[1]?'html2canvas/dist/html2canvas.min.js':'jspdf/dist/jspdf.umd.min.js');
+    return local?route.fulfill({body:fs.readFileSync(local),contentType:'application/javascript',headers:{'access-control-allow-origin':'*'}}):route.continue();
+   });
    await page.route('**/supabase.js',route=>route.fulfill({contentType:'application/javascript',body:mockClient}));
    await page.goto(base,{waitUntil:'networkidle'});
    await page.waitForFunction(()=>!document.querySelector('#tabDeliveryNotes').hidden);

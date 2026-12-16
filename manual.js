@@ -12,9 +12,11 @@
     });
   }
 
-  function createController({ sb, lang, dialog, content, toc, fallback, status, openButtons, menuPop, markedApi, purifier }) {
+  function createController({ sb, lang, dialog, content, toc, fallback, status, openButtons, menuPop, markedApi, purifier, loadRenderer }) {
+    let renderer = { markedApi, purifier };
     let sections = [];
     let requestVersion = 0;
+    let rendered = false;
 
     function clear() {
       requestVersion += 1;
@@ -33,7 +35,7 @@
       sections.forEach((section, sectionIndex) => {
         const article = document.createElement("article");
         article.className = "manual-section";
-        article.innerHTML = safeMarkdown(section.body_md, markedApi, purifier);
+        article.innerHTML = safeMarkdown(section.body_md, renderer.markedApi, renderer.purifier);
         article.querySelectorAll("a[href]").forEach(a => { a.rel = "noopener noreferrer"; });
         article.querySelectorAll("h2,h3").forEach((heading, headingIndex) => {
           heading.id = `manual-${sectionIndex}-${headingIndex}`;
@@ -64,12 +66,25 @@
       if (error) { status.textContent = "โหลดคู่มือไม่สำเร็จ ลองใหม่"; return; }
       sections = data || [];
       fallback.hidden = !sections.some(row => row.fallback);
+      rendered = false;
+      if (dialog.open || !loadRenderer) await paint(version);   // otherwise wait until the manual is opened
+    }
+
+    // marked + DOMPurify load the first time the manual is shown, not when the app starts.
+    async function paint(version = requestVersion) {
+      if ((!renderer.markedApi || !renderer.purifier) && loadRenderer) {
+        try { renderer = await loadRenderer(); }
+        catch (e) { if (version === requestVersion) { content.replaceChildren(); status.textContent = "โหลดคู่มือไม่สำเร็จ ลองใหม่"; } return; }
+        if (version !== requestVersion) return;
+      }
       render();
+      rendered = true;
     }
 
     async function open() {
       if (menuPop) menuPop.hidden = true;
       if (!sections.length) await refresh();
+      if (!rendered) await paint();
       if (!dialog.open) dialog.showModal();
     }
 

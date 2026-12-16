@@ -8,32 +8,32 @@ const mirror = await readFile(new URL("../supabase/migrations/20261211100000_cus
 const app = await readFile(new URL("../app.js", import.meta.url), "utf8");
 const html = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const list = [
-  { id: "t", name: "TripleP Electric Supplies Co.,Ltd.", kind: "customer" },
-  { id: "p", name: "Pine Field Co.,Ltd.", kind: "customer" },
+  { id: "t", name: "Shopq Lamp Supplies Co.,Ltd.", kind: "customer" },
+  { id: "p", name: "Pinewood Projects Co.,Ltd.", kind: "customer" },
   { id: "s", name: "STOCK IN", kind: "internal" },
   { id: "x", name: "Old Shop", kind: "customer", active: false }
 ];
-const idx = C.index(list, [{ alias_key: "triple p", alias: "Triple P", customer_id: "t" }]);
+const idx = C.index(list, [{ alias_key: "shop q", alias: "Shop Q", customer_id: "t" }]);
 test("mirror is exact", () => assert.equal(mirror, migration));
 test("resolve snaps aliases, case and spacing to the canonical name", () => {
-  assert.deepEqual(C.resolve(idx, "  triple   P ").name, "TripleP Electric Supplies Co.,Ltd.");
-  assert.equal(C.resolve(idx, "Triple P").status, "alias");
-  assert.equal(C.resolve(idx, "pine field co.,ltd.").status, "alias");
-  assert.equal(C.resolve(idx, "Pine Field Co.,Ltd.").status, "exact");
+  assert.deepEqual(C.resolve(idx, "  shop   Q ").name, "Shopq Lamp Supplies Co.,Ltd.");
+  assert.equal(C.resolve(idx, "Shop Q").status, "alias");
+  assert.equal(C.resolve(idx, "pinewood projects co.,ltd.").status, "alias");
+  assert.equal(C.resolve(idx, "Pinewood Projects Co.,Ltd.").status, "exact");
   assert.equal(C.resolve(idx, "Brand New").status, "new");
   assert.equal(C.resolve(idx, "   ").status, "empty");
 });
 test("pick list hides internal and inactive names", () => {
-  assert.deepEqual(C.pickList(list), ["Pine Field Co.,Ltd.", "TripleP Electric Supplies Co.,Ltd."]);
+  assert.deepEqual(C.pickList(list), ["Pinewood Projects Co.,Ltd.", "Shopq Lamp Supplies Co.,Ltd."]);
 });
 test("migration renames only reviewed rows, keeps suffixes and audits", () => {
   assert.match(migration, /expected 251\/5\/5 rows/);
   assert.match(migration, /disable trigger movements_guard[\s\S]*enable trigger movements_guard/);
   assert.doesNotMatch(migration, /disable trigger movements_audit/);
   assert.match(migration, /changed movement totals/);
-  assert.match(migration, /\('Pine Field Co\.,Ltd\. Pinthong','Pine Field Co\.,Ltd\.','Pinthong'\)/);
-  assert.match(migration, /\('Sathienkit hardware','Satiankit Hardware\.',''\)/);
-  assert.doesNotMatch(migration, /\('thriven[^']*','/i, "Thriven Asset and Thriven Development stay separate");
+  // The public repo keeps no customer names: the reviewed merge rows stay private.
+  assert.match(migration, /PUBLIC COPY: applied to production on 11 Dec 2026/);
+  assert.doesNotMatch(migration, /insert into customer_merge values\s*\n\s*\('/);
   assert.match(migration, /create policy customers_read on public\.customers for select to authenticated using \(public\.is_reader\(\)\)/);
   assert.doesNotMatch(migration, /grant (insert|update|delete)[^;]*customers/i);
   assert.doesNotMatch(migration, /insert into public\.dispatch_requests/, "smoke test must not consume a TD number");
@@ -54,21 +54,21 @@ const m36mirror = await readFile(new URL("../supabase/migrations/20261211110000_
 const deliveryNote = await readFile(new URL("../delivery-note.js", import.meta.url), "utf8");
 test("end customer migration mirror is exact", () => assert.equal(m36mirror, m36));
 test("end customer is only for flagged customers and kept off the SWEEO customer list", () => {
-  assert.match(m36, /has_end_customer = true where public\.customer_key\(name\) = public\.customer_key\('Pine Field Co\.,Ltd\.'\)/);
+  assert.match(m36, /has_end_customer = true where public\.customer_key\(name\) = public\.customer_key\('<CUSTOMER WITH END CUSTOMERS>'\)/);
   assert.match(m36, /not public\.customer_has_end_customer\(new\.customer\) then\s+new\.end_customer := ''/);
   assert.match(m36, /values \(clean, 'end_customer'/);
   assert.match(m36, /r\.requester_id = auth\.uid\(\) and r\.status = 'pending'/);
   assert.match(m36, /has_role\(array\['founder','owner','admin'\]\) and r\.status in \('pending','approved'\)/);
-  assert.match(m36, /expected 5 Pine Field notes/);
+  assert.match(m36, /expected 5 flagged-customer notes/);
   assert.doesNotMatch(m36, /insert into public\.dispatch_requests/, "smoke test must not consume a TD number");
 });
 test("end customer helpers", () => {
-  const rows = [{ id: "p", name: "Pine Field Co.,Ltd.", kind: "customer", has_end_customer: true }, { id: "e", name: "Pinthong", kind: "end_customer" }, { id: "t", name: "TripleP", kind: "customer" }];
+  const rows = [{ id: "p", name: "Pinewood Projects Co.,Ltd.", kind: "customer", has_end_customer: true }, { id: "e", name: "Site Alpha", kind: "end_customer" }, { id: "t", name: "ShopQ", kind: "customer" }];
   const i = C.index(rows, []);
-  assert.equal(C.hasEndCustomer(i, " pine field co.,ltd. "), true);
-  assert.equal(C.hasEndCustomer(i, "TripleP"), false);
-  assert.deepEqual(C.pickList(rows), ["Pine Field Co.,Ltd.", "TripleP"]);
-  assert.deepEqual(C.endPickList(rows), ["Pinthong"]);
+  assert.equal(C.hasEndCustomer(i, " pinewood projects co.,ltd. "), true);
+  assert.equal(C.hasEndCustomer(i, "ShopQ"), false);
+  assert.deepEqual(C.pickList(rows), ["Pinewood Projects Co.,Ltd.", "ShopQ"]);
+  assert.deepEqual(C.endPickList(rows), ["Site Alpha"]);
 });
 test("delivery note prints the end customer under the customer in all languages", () => {
   assert.equal((deliveryNote.match(/endCustomer:"/g) || []).length, 3);

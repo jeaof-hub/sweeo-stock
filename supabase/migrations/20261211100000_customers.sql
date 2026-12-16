@@ -1,3 +1,6 @@
+-- PUBLIC COPY: applied to production on 11 Dec 2026. The reviewed mapping of old spellings to canonical customer
+-- names (customer_merge rows) held real customer names and is not kept in this public repo. To re-run, fill
+-- customer_merge from the private copy first; without it the reviewed-count check below stops the migration.
 -- Customer master list: one canonical name per customer.
 -- 1) customers + customer_aliases tables (readable by all active staff; written only by this migration and the trigger).
 -- 2) resolve_customer(): maps any typed name (case/space-insensitive) to its canonical name, optionally adding new names.
@@ -71,38 +74,7 @@ revoke all on function public.normalize_customer_name() from public, anon, authe
 
 -- ---------- Approved mapping (11 Dec 2026) ----------
 create temp table customer_merge (old_name text primary key, canonical text not null, suffix text not null default '') on commit drop;
-insert into customer_merge values
-  ('Triple P','TripleP Electric Supplies Co.,Ltd.',''),
-  ('A.C.B engineering','A.C.B. Engineering Co., Ltd.',''),
-  ('ACB','A.C.B. Engineering Co., Ltd.',''),
-  ('CSK','CSK HOME CENTER Co.,LTD.',''),
-  ('CSK Home (15360-2604270001)','CSK HOME CENTER Co.,LTD.','15360-2604270001'),
-  ('CSK Home Center Company Limited (Head Office)','CSK HOME CENTER Co.,LTD.',''),
-  ('E.H.S. Systems Co., Ltd. (Head Office)','E.H.S. SYSTEMS CO.,LTD.',''),
-  ('E.H.S. SYSTEMS CO.,LTD. ID:20260909003','E.H.S. SYSTEMS CO.,LTD.','ID:20260909003'),
-  ('EHS','E.H.S. SYSTEMS CO.,LTD.',''),
-  ('Max Flow','MAX FLOW INDUSTRY CO.,LTD.',''),
-  ('Max FLOW INDUSTRY CO.,LTD.','MAX FLOW INDUSTRY CO.,LTD.',''),
-  ('Max Flow Industry Company Limited (Head Office)','MAX FLOW INDUSTRY CO.,LTD.',''),
-  ('Mr. Preeya','Mr.Preeya Chidnok.',''),
-  ('Mr.Preeya','Mr.Preeya Chidnok.',''),
-  ('Mr.Preeya Chidnok. ID:20260909004','Mr.Preeya Chidnok.','ID:20260909004'),
-  ('Mr.Preeya Chidnok. Void','Mr.Preeya Chidnok.','Void'),
-  ('Mr.Preeya Chidnok. CN','Mr.Preeya Chidnok.','CN'),
-  ('Oishi Trading','Oishi Trading Co.,Ltd.',''),
-  ('P.K.M. ENGINEERING CO,.LTD.','P.K.M. ENGINEERING CO.,LTD.',''),
-  ('Quality Home Mart','Quality Home Mart Co., Ltd.',''),
-  ('Quality Home ID:20260909002','Quality Home Mart Co., Ltd.','ID:20260909002'),
-  ('R.F.C. Engineering and Enterprise Company Limited (Head Office)','R.F.C.Engineering And Enterprise Co.,Ltd.',''),
-  ('ST Green World','ST GREEN WORLD BCG Co.,LTD.',''),
-  ('T Wasadu','T Wasadu 2017',''),
-  ('T Wasadu 2017. ID:20260909001','T Wasadu 2017','ID:20260909001'),
-  ('T wasadu2017','T Wasadu 2017',''),
-  ('TDL ENGINEERING','TDL ENGINEERING CO.,LTD.',''),
-  ('Sathienkit hardware','Satiankit Hardware.',''),
-  ('Pine Field Co.,Ltd. Pinthong','Pine Field Co.,Ltd.','Pinthong'),
-  ('Pine Field Co.,Ltd. to P.M.C.E.','Pine Field Co.,Ltd.','to P.M.C.E.'),
-  ('Pine Field Co.,Ltd. Thai car show PO2026/06371','Pine Field Co.,Ltd.','Thai car show PO2026/06371');
+-- insert into customer_merge values (old_name, canonical, suffix), …  -- reviewed rows kept private (real customer names)
 
 -- Names that are not customers: kept in the list so they are recognised, but never offered as customers.
 insert into public.customers (name, kind, source) values
@@ -112,7 +84,7 @@ insert into public.customers (name, kind, source) values
   ('Rework items','internal','migration'),
   ('Return Rework items','internal','migration'),
   ('test','internal','migration'),
-  ('Testing at Tatung Factory','internal','migration')
+  ('<internal test site>','internal','migration')   -- real name kept private
 on conflict ((public.customer_key(name))) do nothing;
 
 do $$
@@ -213,10 +185,7 @@ for each row execute function public.normalize_customer_name();
 do $$
 declare r text; n_before int; n_after int;
 begin
-  if public.resolve_customer('  triple   p ') <> 'TripleP Electric Supplies Co.,Ltd.' then raise exception 'smoke: alias not resolved'; end if;
-  if public.resolve_customer('tripleP electric supplies co.,ltd.') <> 'TripleP Electric Supplies Co.,Ltd.' then raise exception 'smoke: case not resolved'; end if;
-  if public.resolve_customer('Sathienkit  Hardware') <> 'Satiankit Hardware.' then raise exception 'smoke: Sathienkit alias'; end if;
-  if public.resolve_customer('Thriven Development') <> 'Thriven Development' then raise exception 'smoke: Thriven must stay separate'; end if;
+  -- alias / spacing / separate-company checks used real customer names; kept in the private copy.
   if public.resolve_customer('') <> '' then raise exception 'smoke: blank'; end if;
   begin
     select count(*) into n_before from public.customers;

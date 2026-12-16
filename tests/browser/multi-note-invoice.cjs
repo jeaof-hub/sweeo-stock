@@ -9,8 +9,8 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/';
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 const requests = [
- {id:'req-a',status:'approved',requester_id:'wh',requester_role:'warehouse',document_date:'2026-11-20',delivery_date:'2026-11-20',delivery_note_no:'TD-20261120-00080',customer:'Pine Field',created_at:'2026-11-20T02:00:00Z'},
- {id:'req-b',status:'approved',requester_id:'wh',requester_role:'warehouse',document_date:'2026-11-21',delivery_date:'2026-11-21',delivery_note_no:'TD-20261121-00081',customer:'Pine Field',created_at:'2026-11-21T02:00:00Z'},
+ {id:'req-a',status:'approved',requester_id:'wh',requester_role:'warehouse',document_date:'2026-11-20',delivery_date:'2026-11-20',delivery_note_no:'TD-20261120-00080',customer:'Pinewood',created_at:'2026-11-20T02:00:00Z'},
+ {id:'req-b',status:'approved',requester_id:'wh',requester_role:'warehouse',document_date:'2026-11-21',delivery_date:'2026-11-21',delivery_note_no:'TD-20261121-00081',customer:'Pinewood',created_at:'2026-11-21T02:00:00Z'},
  {id:'req-c',status:'approved',requester_id:'wh',requester_role:'warehouse',document_date:'2026-11-22',delivery_date:'2026-11-22',delivery_note_no:'TD-20261122-00082',customer:'Other Co',created_at:'2026-11-22T02:00:00Z'}
 ];
 const lines = [
@@ -19,8 +19,8 @@ const lines = [
  {id:'line-c',request_id:'req-c',item_id:'item-1',requested_qty:2,approved_qty:2,purpose:'sale',movement_id:'m3'}
 ];
 const invoices = [
- {id:'inv-1',inv_no:'INV-001',inv_date:'2026-11-20',customer:'Pine Field',status:'active'},
- {id:'inv-9',inv_no:'INV-009',inv_date:'2026-11-01',customer:'Pine Field',status:'cancelled'}
+ {id:'inv-1',inv_no:'INV-001',inv_date:'2026-11-20',customer:'Pinewood',status:'active'},
+ {id:'inv-9',inv_no:'INV-009',inv_date:'2026-11-01',customer:'Pinewood',status:'cancelled'}
 ];
 const items = [{id:'item-1',active:true,code:'5991301118T',model:'LRM-KitW2228',spec:'LED 22W',type:'Retail',dept:'Retail',opening:100,avg_month:1,rop:1}];
 

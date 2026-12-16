@@ -6,7 +6,7 @@ import { buildRevisionFlex } from "../supabase/functions/line-notify/revision.ts
 const migration = await readFile(new URL("../supabase/32_line_revision_notifications.sql", import.meta.url), "utf8");
 const mirror = await readFile(new URL("../supabase/migrations/20261102180000_line_revision_notifications.sql", import.meta.url), "utf8");
 const notify = await readFile(new URL("../supabase/functions/line-notify/index.ts", import.meta.url), "utf8");
-const base = { lang: "th", request: { id: "req-1", delivery_note_no: "TD-1", customer: "Pine Field" }, itemName: "LRM-KitW2228", requesterName: "Admin", siteUrl: "https://x.test/" };
+const base = { lang: "th", request: { id: "req-1", delivery_note_no: "TD-1", customer: "Pinewood" }, itemName: "LRM-KitW2228", requesterName: "Admin", siteUrl: "https://x.test/" };
 
 test("migration mirror is exact and covers both revision kinds", () => {
   assert.equal(mirror, migration);

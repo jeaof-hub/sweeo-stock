@@ -1,9 +1,11 @@
--- End customer ("ลูกค้าปลายทาง") on delivery notes, only for customers flagged has_end_customer (Pine Field).
+-- PUBLIC COPY: applied to production on 11 Dec 2026. Real customer and site names are replaced by
+-- placeholders (<CUSTOMER WITH END CUSTOMERS>, <SITE 1>, <SITE 2>); the repo is public and holds no customer data.
+-- End customer ("ลูกค้าปลายทาง") on delivery notes, only for customers flagged has_end_customer (one project customer).
 -- Requires 35_customers.sql.
 -- 1) customers.has_end_customer flag + kind 'end_customer' (end customers never appear in the SWEEO customer pick list).
 -- 2) dispatch_requests.end_customer, normalised to the list and cleared automatically when the customer is not flagged.
 -- 3) set_dispatch_end_customer(): requester while pending, or founder/owner/admin while pending/approved.
--- 4) Backfill: the 5 Pine Field notes whose site name was moved into the note by migration 35 become end customers.
+-- 4) Backfill: the 5 flagged-customer notes whose site name was moved into the note by migration 35 become end customers.
 begin;
 
 alter table public.customers add column if not exists has_end_customer boolean not null default false;
@@ -13,9 +15,9 @@ alter table public.customers add constraint customers_kind_check check (kind in 
 do $$
 declare n int;
 begin
-  update public.customers set has_end_customer = true where public.customer_key(name) = public.customer_key('Pine Field Co.,Ltd.');
+  update public.customers set has_end_customer = true where public.customer_key(name) = public.customer_key('<CUSTOMER WITH END CUSTOMERS>');
   get diagnostics n = row_count;
-  if n <> 1 then raise exception 'expected exactly one Pine Field customer, found %', n; end if;
+  if n <> 1 then raise exception 'expected exactly one flagged customer, found %', n; end if;
 end $$;
 
 alter table public.dispatch_requests add column if not exists end_customer text not null default '';
@@ -84,19 +86,19 @@ end $$;
 revoke all on function public.set_dispatch_end_customer(uuid, text) from public, anon;
 grant execute on function public.set_dispatch_end_customer(uuid, text) to authenticated;
 
--- ---------- Backfill (reviewed 11 Dec 2026: 3 × Pinthong, 2 × to P.M.C.E.) ----------
+-- ---------- Backfill (reviewed 11 Dec 2026: 3 × <SITE 1>, 2 × to <SITE 2>) ----------
 do $$
 declare n int;
 begin
   select count(*) into n from public.dispatch_requests
-  where customer = 'Pine Field Co.,Ltd.' and note in ('Pinthong','to P.M.C.E.') and end_customer = '';
-  if n <> 5 then raise exception 'end customer backfill: expected 5 Pine Field notes, found %', n; end if;
+  where customer = '<CUSTOMER WITH END CUSTOMERS>' and note in ('<SITE 1>','to <SITE 2>') and end_customer = '';
+  if n <> 5 then raise exception 'end customer backfill: expected 5 flagged-customer notes, found %', n; end if;
   update public.dispatch_requests
-     set end_customer = case note when 'to P.M.C.E.' then 'P.M.C.E.' else note end, note = ''
-   where customer = 'Pine Field Co.,Ltd.' and note in ('Pinthong','to P.M.C.E.') and end_customer = '';
-  select count(*) into n from public.dispatch_requests where end_customer in ('Pinthong','P.M.C.E.');
+     set end_customer = case note when 'to <SITE 2>' then '<SITE 2>' else note end, note = ''
+   where customer = '<CUSTOMER WITH END CUSTOMERS>' and note in ('<SITE 1>','to <SITE 2>') and end_customer = '';
+  select count(*) into n from public.dispatch_requests where end_customer in ('<SITE 1>','<SITE 2>');
   if n <> 5 then raise exception 'end customer backfill wrote % rows', n; end if;
-  if exists (select 1 from public.customers where name in ('Pinthong','P.M.C.E.') and kind <> 'end_customer') then
+  if exists (select 1 from public.customers where name in ('<SITE 1>','<SITE 2>') and kind <> 'end_customer') then
     raise exception 'end customers must not join the SWEEO customer list';
   end if;
 end $$;
@@ -106,8 +108,8 @@ do $$
 declare boss uuid; pine uuid; other uuid; v text;
 begin
   select user_id into boss from public.staff where role in ('founder','owner') and is_active order by role limit 1;
-  select id into pine from public.dispatch_requests where customer = 'Pine Field Co.,Ltd.' and status = 'approved' order by created_at desc limit 1;
-  select id into other from public.dispatch_requests where customer <> 'Pine Field Co.,Ltd.' and customer <> '' and status = 'approved' order by created_at desc limit 1;
+  select id into pine from public.dispatch_requests where customer = '<CUSTOMER WITH END CUSTOMERS>' and status = 'approved' order by created_at desc limit 1;
+  select id into other from public.dispatch_requests where customer <> '<CUSTOMER WITH END CUSTOMERS>' and customer <> '' and status = 'approved' order by created_at desc limit 1;
   if boss is null or pine is null or other is null then raise exception 'smoke: fixtures missing'; end if;
   begin
     perform set_config('request.jwt.claim.sub', boss::text, true);
@@ -115,11 +117,11 @@ begin
     v := public.set_dispatch_end_customer(pine, '  smoke   end customer 36 ');
     if v <> 'smoke end customer 36' then raise exception 'smoke: end customer not saved (%)', v; end if;
     if not exists (select 1 from public.customers where name = 'smoke end customer 36' and kind = 'end_customer') then raise exception 'smoke: end customer kind'; end if;
-    v := public.set_dispatch_end_customer(pine, 'PINTHONG');
-    if v <> 'Pinthong' then raise exception 'smoke: end customer not snapped (%)', v; end if;
+    v := public.set_dispatch_end_customer(pine, '<site 1>');
+    if v <> '<SITE 1>' then raise exception 'smoke: end customer not snapped (%)', v; end if;
     begin
       perform public.set_dispatch_end_customer(other, 'Someone');
-      raise exception 'smoke: non Pine Field accepted';
+      raise exception 'smoke: non flagged customer accepted';
     exception when raise_exception then
       if sqlerrm not like '%ไม่มีช่องลูกค้าปลายทาง%' then raise; end if;
     end;

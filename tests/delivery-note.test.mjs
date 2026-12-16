@@ -8,7 +8,7 @@ vm.runInNewContext(readFileSync(new URL("../delivery-note.js", import.meta.url),
 const buildDocument = context.window.SWEEO_DELIVERY.buildDocument;
 const buildParts = context.window.SWEEO_DELIVERY.buildParts;
 const base = {
-  request: { id:"request-1", status:"approved", requester_id:"user-1", document_date:"2026-09-25", delivery_date:"2026-09-26", delivery_note_no:"TD-20260925-00001", customer:"Triple P", doc_no:"INV-1", note:"Handle carefully" },
+  request: { id:"request-1", status:"approved", requester_id:"user-1", document_date:"2026-09-25", delivery_date:"2026-09-26", delivery_note_no:"TD-20260925-00001", customer:"Shop Q", doc_no:"INV-1", note:"Handle carefully" },
   lines: [{ item_id:"item-1", code:"5991301118T", model:"LRM-KitW2228", requested_qty:50, approved_qty:40, purpose:"sale", return_required:false, line_note:"Boxed" }],
   itemById: () => ({ code:"5991301118T", model:"LRM-KitW2228", spec:"SWEEO LED Circular 22W" }),
   staffNames: { "user-1":"Aof" }, purposeNames:{ sale:"ขายออก" }, formatNumber:String, formatDate:String
@@ -72,7 +72,7 @@ test("Taiwan delivery notes localize headings and signatures while preserving so
   const html=buildDocument({...base,lang:"zh-TW",purposeNames:{sale:"銷售"}});
   assert.match(html,/<html lang="zh-TW">/);
   for(const label of ['臨時出庫／送貨單','正本','副本','收貨人簽名','銷售'])assert.ok(html.includes(label));
-  for(const value of ['Triple P','LRM-KitW2228','5991301118T','INV-1'])assert.ok(html.includes(value));
+  for(const value of ['Shop Q','LRM-KitW2228','5991301118T','INV-1'])assert.ok(html.includes(value));
   assert.match(html,/>40<\/td>/);
   assert.equal((html.match(/class="item-row(?: blank-row)?"/g)||[]).length,20);
 });

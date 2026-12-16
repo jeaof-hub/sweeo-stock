@@ -11,7 +11,7 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/';
 const output = process.env.SCREENSHOT_DIR || '/tmp/sweeo-add-line';
 const chrome = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
-const request = {id:'req-1',status:'approved',requester_id:'wh-user',requester_role:'warehouse',document_date:'2026-11-02',delivery_date:'2026-11-02',delivery_note_no:'TD-20261102-00070',customer:'Pine Field',doc_no:'',note:'',created_at:'2026-11-02T02:00:00Z'};
+const request = {id:'req-1',status:'approved',requester_id:'wh-user',requester_role:'warehouse',document_date:'2026-11-02',delivery_date:'2026-11-02',delivery_note_no:'TD-20261102-00070',customer:'Pinewood',doc_no:'',note:'',created_at:'2026-11-02T02:00:00Z'};
 const lines = [{id:'line-1',request_id:'req-1',item_id:'item-1',code:'5991301118T',model:'LRM-KitW2228',requested_qty:10,approved_qty:10,purpose:'sale',return_required:false,line_note:'',movement_id:'mv-1'}];
 const items = [
  {id:'item-1',active:true,code:'5991301118T',model:'LRM-KitW2228',spec:'SWEEO LED Circular 22W',type:'Retail',dept:'Retail',opening:100,avg_month:1,rop:1},

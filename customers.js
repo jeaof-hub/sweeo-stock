@@ -22,7 +22,7 @@
   function pickList(customers) {
     return (customers || []).filter(c => c.active !== false && (c.kind || "customer") === "customer").map(c => c.name).sort(byName);
   }
-  // End customers (e.g. Pine Field's buyers) are kept apart from SWEEO's own customer list.
+  // End customers (e.g. the sites a project customer delivers to) are kept apart from SWEEO's own customer list.
   function endPickList(customers) {
     return (customers || []).filter(c => c.active !== false && c.kind === "end_customer").map(c => c.name).sort(byName);
   }

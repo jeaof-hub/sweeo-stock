@@ -71,6 +71,13 @@ async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micr
    await page.waitForTimeout(50);
    assert.equal(await page.locator('#pendingBadge.bump').count(), 0, 'no bump when the number goes down');
    assert.equal(await page.locator('.ptr').count(), 0, 'no pull-to-refresh in a browser tab');
+   // ↻ busy: only the arrow turns, the button itself stays still
+   const spin = await page.evaluate(() => { const b = document.getElementById('refreshBtn'); b.classList.add('busy');
+     const r = { btn: getComputedStyle(b).animationName, icon: getComputedStyle(b.querySelector('.refresh-icon')).animationName, color: getComputedStyle(b).color };
+     b.classList.remove('busy'); return r; });
+   assert.equal(spin.btn, 'none', 'button box does not rotate');
+   assert.equal(spin.icon, 'refresh-spin');
+   assert.notEqual(spin.color, 'rgba(0, 0, 0, 0)', 'arrow stays visible');
    assert.deepEqual(errors, []);
    await page.close();
   }

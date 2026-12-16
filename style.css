@@ -521,3 +521,10 @@ html.scroll-locked body{position:fixed;left:0;right:0;width:100%;top:var(--locke
 .suggest li{padding:9px 10px;border-radius:8px;cursor:pointer;line-height:1.3;overflow-wrap:anywhere}
 .suggest li small{display:block;color:var(--muted);font-size:.78rem}
 .suggest li[aria-selected="true"],.suggest li:hover{background:var(--brand-soft)}
+/* iPhone zooms the whole page in when a field under 16px gets focus, and stays zoomed: the page then slides
+   sideways (17 Dec 2026). Touch screens get 16px form fields; the page also never bounces sideways. */
+@media (hover:none) and (pointer:coarse){
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea{font-size:16px!important}
+}
+html{overflow-x:hidden;overscroll-behavior-x:none}
+body{overscroll-behavior-x:none}

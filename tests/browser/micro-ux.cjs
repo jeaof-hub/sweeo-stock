@@ -109,7 +109,7 @@ async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micr
     assert.ok(r.sw <= r.cw, `dEntry ${w}px: ${r.sw} > ${r.cw}`);
     assert.deepEqual(r.wide, [], `fields wider than the dialog at ${w}px`);
     await page.evaluate(() => document.getElementById('dEntry').close());
-    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowX), 'clip');
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowX), 'hidden');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `page wider than ${w}px`);
    }
    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#eDate')).appearance), 'none', 'iOS date input cannot force its own width');
@@ -151,6 +151,18 @@ async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micr
    assert.ok(fits, 'list lines up with the field');
    await page.locator('#eCust + .suggest li').first().dispatchEvent('pointerdown');
    assert.equal(await page.inputValue('#eCust'), 'Triplex Lamp Supply Co.,Ltd.');
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
+  { // iPhone zooms in on fields under 16px and the page then slides sideways: every field is 16px on touch screens
+   const {page,errors} = await open(browser, 'owner');
+   assert.equal(await page.evaluate(() => matchMedia('(hover:none) and (pointer:coarse)').matches), true, 'test runs as a touch screen');
+   const small = async () => page.evaluate(() => [...document.querySelectorAll('input,select,textarea')]
+     .filter(e => !['checkbox','radio','hidden','file','range'].includes(e.type) && parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.id || e.className));
+   assert.deepEqual(await small(), [], 'main page');
+   await page.click('#outBtn'); await page.waitForSelector('#dEntry[open]');
+   assert.deepEqual(await small(), [], 'stock-out dialog');
+   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowX), 'hidden');
    assert.deepEqual(errors, []);
    await page.close();
   }

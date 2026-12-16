@@ -11,7 +11,7 @@
   function packLabel(row) {
     const a = row.pack_triplep || "", b = row.pack_project || "";
     if (!a || !b || a.replace(/\s/g, "") === b.replace(/\s/g, "")) return a || b || "-";
-    return `TP ${a} / PJ ${b}`;
+    return `DL ${a} / PJ ${b}`;
   }
   function categories(rows) {
     const seen = [];

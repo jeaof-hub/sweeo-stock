@@ -1,4 +1,4 @@
--- Price list (Triple P adjusted price + Project price), view-only for founder and owner.
+-- Price list (dealer adjusted price + Project price), view-only for founder and owner.
 -- Schema only. Price rows are loaded separately from a private seed that is never committed.
 begin;
 

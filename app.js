@@ -1087,13 +1087,13 @@
     $("priceCount").textContent = t(`แสดง ${rows.length} รายการ`);
     if (!rows.length) { $("priceList").innerHTML = `<div class="state"><p>${esc(t("ไม่พบรายการ"))}</p></div>`; return; }
     const m = priceView.money;
-    const head = `<div class="price-row price-row-head"><span>${esc(t("ชื่อสินค้า"))}</span><span>${esc(t("วัตต์"))}</span><span>${esc(t("บรรจุ/ลัง"))}</span><span>Triple P ${esc(t("ไม่รวม VAT"))}</span><span>Triple P ${esc(t("รวม VAT"))}</span><span>Project ${esc(t("ไม่รวม VAT"))}</span><span>Project ${esc(t("รวม VAT"))}</span></div>`;
+    const head = `<div class="price-row price-row-head"><span>${esc(t("ชื่อสินค้า"))}</span><span>${esc(t("วัตต์"))}</span><span>${esc(t("บรรจุ/ลัง"))}</span><span>${esc(t("ราคาร้านค้า (Dealer)"))} ${esc(t("ไม่รวม VAT"))}</span><span>${esc(t("ราคาร้านค้า (Dealer)"))} ${esc(t("รวม VAT"))}</span><span>Project ${esc(t("ไม่รวม VAT"))}</span><span>Project ${esc(t("รวม VAT"))}</span></div>`;
     $("priceList").innerHTML = `<div class="price-table">${head}${rows.map(r => `<div class="price-row">
       <div class="price-name" data-no-translate><b>${esc(r.commercial_name)}</b>${r.project_name ? `<small>Project: ${esc(r.project_name)}</small>` : ""}${r.note ? `<small>${esc(r.note)}</small>` : ""}</div>
       <span class="price-watt" data-no-translate>${esc(r.watt || "-")}</span>
       <span class="price-pack" data-no-translate>${esc(priceView.packLabel(r))}</span>
-      <span class="price-cell tp"><small>Triple P ${esc(t("ไม่รวม VAT"))}</small>${m(r.triplep_ex_vat)}</span>
-      <span class="price-cell tp"><small>Triple P ${esc(t("รวม VAT"))}</small>${m(r.triplep_in_vat)}</span>
+      <span class="price-cell tp"><small>${esc(t("ราคาร้านค้า (Dealer)"))} ${esc(t("ไม่รวม VAT"))}</small>${m(r.triplep_ex_vat)}</span>
+      <span class="price-cell tp"><small>${esc(t("ราคาร้านค้า (Dealer)"))} ${esc(t("รวม VAT"))}</small>${m(r.triplep_in_vat)}</span>
       <span class="price-cell pj"><small>Project ${esc(t("ไม่รวม VAT"))}</small>${m(r.project_ex_vat)}</span>
       <span class="price-cell pj"><small>Project ${esc(t("รวม VAT"))}</small>${m(r.project_in_vat)}</span>
     </div>`).join("")}</div>`;

@@ -29,7 +29,7 @@ test("only founder and owner see the price tab", () => {
   assert.match(app, /priceRows = null/);
   assert.match(html, /id="tabPrices"[^>]*hidden/);
   assert.match(html, /<section id="viewPrices" hidden>/);
-  assert.ok(sw.includes('"./price-list.js?v=1"'));
+  assert.ok(sw.includes('"./price-list.js?v=2"'));
 });
 
 test("search, category filter, money and pack formatting", () => {
@@ -46,7 +46,7 @@ test("search, category filter, money and pack formatting", () => {
   assert.equal(P.money("1170.28"), "1,170.28");
   assert.equal(P.money(null), "-");
   assert.equal(P.packLabel({ pack_triplep: "10 x 10", pack_project: "10x10" }), "10 x 10");
-  assert.equal(P.packLabel({ pack_triplep: "20", pack_project: "25" }), "TP 20 / PJ 25");
+  assert.equal(P.packLabel({ pack_triplep: "20", pack_project: "25" }), "DL 20 / PJ 25");
   assert.equal(P.packLabel({ pack_project: "6" }), "6");
 });
 

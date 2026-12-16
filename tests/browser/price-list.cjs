@@ -34,7 +34,7 @@ const mock = role => `window.supabase={createClient(){
         if (visible) {
           await page.click('#tabPrices'); await page.waitForTimeout(300);
           assert.match(await page.textContent('#priceList'), /1,234\.50/);
-          assert.match(await page.textContent('#priceList'), /TP 3 \/ PJ 4/);
+          assert.match(await page.textContent('#priceList'), /DL 3 \/ PJ 4/);
           await page.fill('#priceQuery', '120w'); await page.waitForTimeout(100);
           assert.equal(await page.locator('#priceList .price-row:not(.price-row-head)').count(), 1);
           await page.fill('#priceQuery', '');

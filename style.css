@@ -14,7 +14,7 @@
   --red:#FF7A66; --red-soft:#3A201C; --amber:#F2B845; --amber-soft:#382C14; --green:#6BCB93; --green-soft:#17301F;
   --track:#2A343F; --in:#6BCB93; --out:#E8EDF2; --info:#7FB2EE; --info-soft:#1C2B3D;
 }
-*,*::before,*::after{box-sizing:inherit}
+*,*::before,*::after{box-sizing:border-box}   /* explicit: form fields inside dialogs ended up content-box and 26px too wide */
 html{scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans Thai",Tahoma,"Leelawadee UI",sans-serif;font-size:16px;line-height:1.55;overflow-x:clip}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -147,8 +147,8 @@ td.w{white-space:normal;min-width:150px}
 .note{font-size:.8rem;color:var(--muted);margin-top:10px}
 
 /* forms */
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media (max-width:520px){.grid{grid-template-columns:1fr}}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+@media (max-width:520px){.grid{grid-template-columns:minmax(0,1fr)}}
 .f{display:flex;flex-direction:column;gap:4px}
 .f.full{grid-column:1/-1}
 .f label{font-size:.84rem;color:var(--muted);font-weight:500}
@@ -157,8 +157,8 @@ td.w{white-space:normal;min-width:150px}
 .lines{margin-top:16px;display:flex;flex-direction:column;gap:10px}
 .entry-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .scan-btn::before{content:"⌗";font-size:1.2em;margin-right:6px;vertical-align:-.05em}
-.line{border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;grid-template-columns:1fr 110px auto;gap:8px;align-items:start}
-@media (max-width:520px){.line{grid-template-columns:1fr 90px auto}}
+.line{border:1px solid var(--line);border-radius:12px;padding:10px;display:grid;grid-template-columns:minmax(0,1fr) 110px auto;gap:8px;align-items:start}
+@media (max-width:520px){.line{grid-template-columns:minmax(0,1fr) 90px auto}}
 .picker{position:relative}
 .picker input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
 .picker .sel{font-size:.82rem;color:var(--muted);margin-top:4px}
@@ -175,7 +175,7 @@ td.w{white-space:normal;min-width:150px}
 .dispatch-meta select,.dispatch-meta input[type="text"]{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
 .dispatch-meta .return-check{flex-direction:row;align-items:center;min-height:38px;color:var(--ink)}
 .dispatch-meta .return-check input{width:auto}
-@media (max-width:620px){.dispatch-meta{grid-template-columns:1fr 1fr}.dispatch-meta .line-note-label{grid-column:1/-1}}
+@media (max-width:620px){.dispatch-meta{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.dispatch-meta .line-note-label{grid-column:1/-1}}
 .diff{margin-top:10px;padding:12px;border-radius:10px;background:var(--bg);font-size:.95rem}
 .diff b{font-variant-numeric:tabular-nums}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:20;font-size:.92rem;max-width:90vw}
@@ -497,3 +497,20 @@ span.po-name{cursor:default}
 .ptr.visible{opacity:1}.ptr span{display:block;font-size:1.2rem;transform:rotate(calc(var(--pull,0)*270deg))}
 .ptr.ready{border-color:var(--brand)}.ptr.spinning span{animation:refresh-spin .7s linear infinite}
 @media (prefers-reduced-motion:reduce){.btn:active:not(:disabled),.tab:active,.chip:active{transform:none}.btn.busy::after,.ptr.spinning span{animation:none}}
+
+/* Phones: pages and dialogs scroll up/down only, never sideways (iPhone, 17 Dec 2026).
+   iOS Safari gives date inputs and grid items a minimum width that can push a dialog wider than the screen. */
+html{overflow-x:clip}
+dialog{max-width:min(720px,100vw);overflow-x:hidden}
+.dlg,.dlg-body,.dlg-head,.dlg-foot{max-width:100%;min-width:0}
+.dlg-body{overflow-x:hidden;overscroll-behavior-x:none}
+.f,.grid>*,.line>*,.dispatch-meta>*,.picker{min-width:0}
+.f input,.f select,.f textarea,.picker input,.qtyin,.dispatch-meta select,.dispatch-meta input{min-width:0;max-width:100%}
+input[type="date"],input[type="datetime-local"],input[type="time"],input[type="month"]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:2.75em;text-align:left;box-sizing:border-box}
+input::-webkit-date-and-time-value{text-align:left;margin:0}
+/* Dialog content scrolls inside the dialog; the page behind does not move (iPhone). */
+dialog{overflow:hidden;max-height:92vh;max-height:92dvh}
+.dlg{max-height:92vh;max-height:92dvh;min-height:0}
+.dlg-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+html.scroll-locked,html.scroll-locked body{overflow:hidden;overscroll-behavior:none}
+html.scroll-locked body{position:fixed;left:0;right:0;width:100%;top:var(--locked-top,0px)}

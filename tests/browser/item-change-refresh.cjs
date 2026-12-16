@@ -44,6 +44,13 @@ async function open(browser, role, opts = {}) {
  await page.waitForFunction(() => !document.querySelector('#tabDeliveryNotes').hidden);
  return {page,errors,cdn};
 }
+async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micro-ux.js confirmHold)
+ await page.waitForSelector('dialog.hold-dialog[open]');
+ if (expect) assert.match(await page.locator('dialog.hold-dialog .hold-message').innerText(), expect);
+ const b = await page.locator('dialog.hold-dialog [data-hold-ok]').boundingBox();
+ await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(1700); await page.mouse.up();
+ await page.waitForFunction(() => !document.querySelector('dialog.hold-dialog'));
+}
 (async () => {
  const browser = await chromium.launch({headless:true, executablePath: chrome});
  try {
@@ -69,8 +76,8 @@ async function open(browser, role, opts = {}) {
    await page.click('#itemChangeSave');
    assert.match(await page.locator('#itemChangeMsg').innerText(), /อย่างน้อย 2/);
    await page.fill('#itemChangeReason', 'ส่ง HB68 ไปจริง');
-   page.once('dialog', d => d.accept());
    await page.click('#itemChangeSave');
+   await holdConfirm(page, /เปลี่ยนสินค้า 13 ชิ้น จาก UFO-200.*เป็น HB68-200/);
    await page.waitForFunction(() => testRpc.some(c => c.name === 'change_dispatch_line_item'));
    assert.deepEqual(await page.evaluate(() => testRpc.find(c => c.name === 'change_dispatch_line_item').args), {p_line_id:'l-a',p_item_id:'i-h',p_reason:'ส่ง HB68 ไปจริง'});
    await page.waitForFunction(() => !document.querySelector('#dItemChange').open);
@@ -100,8 +107,8 @@ async function open(browser, role, opts = {}) {
    await page.click('[data-item-change="l-a"]');
    await page.fill('#itemChangeTo', 'HB68-200 · C-H');
    await page.fill('#itemChangeReason', 'ส่งผิด');
-   page.once('dialog', d => d.accept());
    await page.click('#itemChangeSave');
+   await holdConfirm(page, /เปลี่ยนสินค้า 13 ชิ้น จาก UFO-200.*เป็น HB68-200/);
    await page.waitForFunction(() => /ตรวจนับ/.test(document.querySelector('#itemChangeMsg').textContent));
    await page.close();
   }

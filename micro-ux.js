@@ -22,6 +22,26 @@
     }).observe(scope.body || scope, { subtree: true, attributes: true, attributeFilter: ["disabled"] });
   }
 
+  /* ---------- scroll lock while a dialog is open ---------- */
+  // iPhone scrolls the page behind a modal dialog when the dialog content reaches its end; freeze the page instead.
+  function lockScrollWhileDialogOpen() {
+    const html = doc.documentElement;
+    let locked = false, savedY = 0;
+    const anyOpen = () => !!doc.querySelector("dialog[open]") || !!doc.querySelector(".delivery-note-overlay:not([hidden])");
+    const sync = () => {
+      const want = anyOpen();
+      if (want && !locked) {
+        savedY = root.scrollY; html.style.setProperty("--locked-top", `-${savedY}px`); html.classList.add("scroll-locked"); locked = true;
+      } else if (!want && locked) {
+        html.classList.remove("scroll-locked"); html.style.removeProperty("--locked-top"); locked = false;
+        root.scrollTo(0, savedY);
+      }
+    };
+    new MutationObserver(sync).observe(doc.body, { subtree: true, attributes: true, attributeFilter: ["open", "hidden"], childList: true });
+    sync();
+    return { sync, isLocked: () => locked };
+  }
+
   /* ---------- badge bump ---------- */
   const numberIn = text => Number(String(text || "").replace(/[^\d]/g, "")) || 0;
   function bumpOnIncrease(el) {
@@ -61,6 +81,33 @@
     return { cancel: stop };
   }
 
+  // Replacement for window.confirm() on important deletes: a dialog whose confirm button must be held.
+  // Resolves true when held (or pressed with the keyboard), false on cancel / Esc.
+  function confirmHold(message, { title = "", confirmLabel = "ลบ", cancelLabel = "ยกเลิก", hint = "กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน", ms = 1500 } = {}) {
+    const opener = doc.activeElement;   // the button that asked; it shows the spinner once the hold confirms
+    return new Promise(resolve => {
+      const dlg = doc.createElement("dialog");
+      dlg.className = "hold-dialog";
+      dlg.innerHTML = `<div class="dlg"><div class="dlg-head"><div><h2></h2></div></div><div class="dlg-body"><p class="hold-message"></p><p class="note hold-hint"></p></div><div class="dlg-foot"><button class="btn" type="button" data-hold-cancel></button><button class="btn danger" type="button" data-hold-ok></button></div></div>`;
+      dlg.querySelector("h2").textContent = title; dlg.querySelector(".dlg-head").hidden = !title;
+      dlg.querySelector(".hold-message").textContent = message;
+      dlg.querySelector(".hold-hint").textContent = hint;
+      const ok = dlg.querySelector("[data-hold-ok]"), cancel = dlg.querySelector("[data-hold-cancel]");
+      ok.textContent = confirmLabel; cancel.textContent = cancelLabel;
+      let result = false;
+      holdToConfirm(ok, { ms, hint, onConfirm: () => { result = true; dlg.close(); } });
+      cancel.addEventListener("click", () => dlg.close());
+      dlg.addEventListener("close", () => {
+        dlg.remove();
+        if (result && opener instanceof root.HTMLButtonElement) { lastPressed = opener; lastPressedAt = Date.now(); }
+        resolve(result);
+      });
+      doc.body.appendChild(dlg);
+      dlg.showModal();
+      cancel.focus();
+    });
+  }
+
   /* ---------- pull to refresh ---------- */
   const isStandalone = () => root.matchMedia?.("(display-mode: standalone)").matches || root.navigator?.standalone === true;
   function scrollableParentAtTop(el) {
@@ -96,5 +143,5 @@
     return indicator;
   }
 
-  root.SWEEO_UX = { watchBusyButtons, bumpOnIncrease, holdToConfirm, pullToRefresh, numberIn, isStandalone };
+  root.SWEEO_UX = { lockScrollWhileDialogOpen, watchBusyButtons, bumpOnIncrease, holdToConfirm, confirmHold, pullToRefresh, numberIn, isStandalone };
 })(window);

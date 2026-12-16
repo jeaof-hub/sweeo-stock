@@ -44,6 +44,13 @@ async function open(browser, role, opts = {}) {
  await page.waitForFunction(() => !document.querySelector('#tabDeliveryNotes').hidden);
  return {page,errors,cdn};
 }
+async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micro-ux.js confirmHold)
+ await page.waitForSelector('dialog.hold-dialog[open]');
+ if (expect) assert.match(await page.locator('dialog.hold-dialog .hold-message').innerText(), expect);
+ const b = await page.locator('dialog.hold-dialog [data-hold-ok]').boundingBox();
+ await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(1700); await page.mouse.up();
+ await page.waitForFunction(() => !document.querySelector('dialog.hold-dialog'));
+}
 (async () => {
  const browser = await chromium.launch({headless:true, executablePath: chrome});
  try {
@@ -53,8 +60,8 @@ async function open(browser, role, opts = {}) {
    await page.click('[data-item-change="l-a"]');
    await page.fill('#itemChangeTo', 'HB68-200 · C-H');
    await page.fill('#itemChangeReason', 'ส่งผิดรุ่น');
-   page.once('dialog', d => d.accept());
    await page.click('#itemChangeSave');
+   await holdConfirm(page, /เปลี่ยนสินค้า 13 ชิ้น จาก UFO-200.*เป็น HB68-200/);
    await page.waitForSelector('#itemChangeSave.busy[aria-busy="true"]');
    await page.waitForFunction(() => !document.querySelector('#itemChangeSave').classList.contains('busy'));
    await page.evaluate(() => { const b = document.getElementById('pendingBadge'); b.textContent = '(1)'; });
@@ -81,6 +88,40 @@ async function open(browser, role, opts = {}) {
    await touch('touchStart', 150); await touch('touchMove', 190); await touch('touchEnd');
    await page.waitForTimeout(500);
    assert.equal(await page.evaluate(() => testFrom.filter(n => n === 'items').length), mid);
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
+  { // phones: dialogs and pages never scroll sideways
+   const {page,errors} = await open(browser, 'owner');
+   for (const w of [320, 375, 390]) {
+    await page.setViewportSize({width:w,height:800});
+    await page.click('#outBtn'); await page.waitForSelector('#dEntry[open]');
+    const r = await page.evaluate(() => { const b = document.querySelector('#dEntry .dlg-body'); const right = b.getBoundingClientRect().right;
+      return { sw: b.scrollWidth, cw: b.clientWidth, ox: getComputedStyle(b).overflowX, wide: [...b.querySelectorAll('input,select,textarea,button')].filter(e => e.getBoundingClientRect().right > right + 1).map(e => e.id || e.className) }; });
+    assert.equal(r.ox, 'hidden', 'dialog body cannot scroll sideways');
+    assert.ok(r.sw <= r.cw, `dEntry ${w}px: ${r.sw} > ${r.cw}`);
+    assert.deepEqual(r.wide, [], `fields wider than the dialog at ${w}px`);
+    await page.evaluate(() => document.getElementById('dEntry').close());
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowX), 'clip');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `page wider than ${w}px`);
+   }
+   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#eDate')).appearance), 'none', 'iOS date input cannot force its own width');
+   // the dialog scrolls inside; the page behind is frozen and comes back to the same place
+   await page.setViewportSize({width:390,height:560});
+   await page.evaluate(() => { document.body.style.minHeight = '3000px'; window.scrollTo(0, 400); });
+   await page.click('#outBtn').catch(async () => { await page.evaluate(() => document.getElementById('outBtn').click()); });
+   await page.waitForSelector('#dEntry[open]');
+   await page.evaluate(() => { document.getElementById('eMore').open = true; });
+   assert.equal(await page.evaluate(() => document.documentElement.classList.contains('scroll-locked')), true, 'page locked while dialog open');
+   const body = await page.evaluate(() => { const b = document.querySelector('#dEntry .dlg-body'); return { sh: b.scrollHeight, ch: b.clientHeight, oy: getComputedStyle(b).overflowY, ob: getComputedStyle(b).overscrollBehaviorY }; });
+   assert.ok(body.sh > body.ch, 'dialog content taller than the dialog in this test');
+   assert.equal(body.oy, 'auto'); assert.equal(body.ob, 'contain');
+   const box = await page.locator('#dEntry .dlg-body').boundingBox();
+   await page.mouse.move(box.x + 20, box.y + box.height / 2); await page.mouse.wheel(0, 400); await page.waitForTimeout(200);
+   assert.ok(await page.evaluate(() => document.querySelector('#dEntry .dlg-body').scrollTop) > 0, 'dialog content scrolls');
+   await page.evaluate(() => document.getElementById('dEntry').close());
+   await page.waitForFunction(() => !document.documentElement.classList.contains('scroll-locked'));
+   assert.equal(await page.evaluate(() => Math.round(window.scrollY)), 400, 'page back where it was');
    assert.deepEqual(errors, []);
    await page.close();
   }

@@ -5,8 +5,8 @@ const read = f => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 const html = read("index.html"), app = read("app.js"), css = read("style.css"), sw = read("sw.js"), ux = read("micro-ux.js");
 
 test("micro-ux loads before app.js and is cached for offline", () => {
-  assert.ok(html.indexOf('micro-ux.js?v=1') > 0 && html.indexOf('micro-ux.js?v=1') < html.indexOf('app.js?v='));
-  assert.ok(sw.includes('"./micro-ux.js?v=1"'));
+  assert.ok(html.indexOf('micro-ux.js?v=3') > 0 && html.indexOf('micro-ux.js?v=3') < html.indexOf('app.js?v='));
+  assert.ok(sw.includes('"./micro-ux.js?v=3"'));
 });
 test("stock count confirm and cancel need a hold, with the summary on screen", () => {
   assert.match(app, /UX\.holdToConfirm\(\$\("countApplyBtn"\), \{ onConfirm: applyCount/);

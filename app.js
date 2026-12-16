@@ -316,6 +316,7 @@
   }
   $("refreshBtn").onclick = () => manualRefresh($("refreshBtn"));
   UX.watchBusyButtons();                                  // spinner on a button while its own save runs
+  UX.lockScrollWhileDialogOpen();                         // page behind a dialog stays still
   UX.bumpOnIncrease($("pendingBadge")); UX.bumpOnIncrease($("invoiceBadge"));
   UX.pullToRefresh({ onRefresh: () => manualRefresh($("refreshBtn")) });   // installed app only
 
@@ -467,7 +468,7 @@
     finally { $("lineCreateCode").disabled = false; }
   };
   $("lineUnlink").onclick = async () => {
-    if (!window.confirm(t("ยกเลิกการเชื่อมต่อ LINE ของบัญชีนี้?"))) return;
+    if (!(await UX.confirmHold(t("ยกเลิกการเชื่อมต่อ LINE ของบัญชีนี้?"), { confirmLabel: t("ยกเลิกการเชื่อมต่อ"), cancelLabel: t("ไม่ยกเลิก"), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") }))) return;
     const { error } = await sb.rpc("unlink_my_line");
     if (error) { $("lineMsg").textContent = error.message; return; }
     await loadLineStatus(); toast("ยกเลิกการเชื่อมต่อ LINE แล้ว");
@@ -621,7 +622,7 @@
     const role = row.querySelector(".user-role").value;
     const is_active = row.querySelector(".user-active").value === "true";
     const username = row.querySelector(".user-username").value.trim();
-    if (user.is_active && !is_active && !window.confirm(t(`ปิดการใช้งาน ${user.email}?`))) return;
+    if (user.is_active && !is_active && !(await UX.confirmHold(t(`ปิดการใช้งาน ${user.email}?`), { confirmLabel: t("ปิดการใช้งาน"), cancelLabel: t("ไม่ปิด"), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") }))) return;
     button.disabled = true; $("uMsg").textContent = "";
     try {
       const result = await userAdmin("update", { user_id: user.user_id, username, role, is_active });
@@ -1303,7 +1304,7 @@
         const reason = window.prompt(t("ระบุเหตุผลที่ปฏิเสธ")); if (reason === null) return;
         const { error } = await sb.rpc("reject_dispatch_request", { p_request_id: id, p_reason: reason }); if (error) throw error;
       } else if (action === "cancel") {
-        if (!window.confirm(t("ยกเลิกคำขอนี้?"))) return;
+        if (!(await UX.confirmHold(t("ยกเลิกคำขอนี้?"), { confirmLabel: t("ยกเลิกคำขอ"), cancelLabel: t("ไม่ยกเลิก"), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") }))) return;
         const { error } = await sb.rpc("cancel_dispatch_request", { p_request_id: id }); if (error) throw error;
       } else if (action === "edit") { openRequestEdit(id); return; }
       else if (action === "delivery") { openDeliveryNote(id); return; }
@@ -1321,7 +1322,7 @@
   $("voidLineSave").onclick=async()=>{
     const lineId=$("dVoidLine").dataset.lineId,reason=$("voidLineReason").value.trim(); $("voidLineMsg").textContent="";
     if(reason.length<2){$("voidLineMsg").textContent="กรุณาระบุเหตุผลอย่างน้อย 2 ตัวอักษร";return;}
-    if(!confirm(t("ยืนยันลบรายการนี้และคืนยอดเข้าสต็อก?")))return;
+    if(!(await UX.confirmHold(t("ยืนยันลบรายการนี้และคืนยอดเข้าสต็อก?"),{confirmLabel:t("ลบรายการนี้"),cancelLabel:t("ไม่ลบ"),hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน")})))return;
     $("voidLineSave").disabled=true;
     try{const{error}=await sb.rpc("void_dispatch_line",{p_line_id:lineId,p_reason:reason});if(error)throw error;$("dVoidLine").close();toast("ลบรายการและคืนยอดเข้าสต็อกแล้ว");await reload();}
     catch(error){$("voidLineMsg").textContent=dbErr(error);}finally{$("voidLineSave").disabled=false;}
@@ -1350,7 +1351,7 @@
     if (target.id === line.item_id) { $("itemChangeMsg").textContent = t("เลือกสินค้าที่ต่างจากเดิม"); return; }
     if (reason.length < 2) { $("itemChangeMsg").textContent = t("กรุณาระบุเหตุผลอย่างน้อย 2 ตัวอักษร"); return; }
     const from = itemName(items.get(line.item_id)) || line.model, to = itemName(target);
-    if (!confirm(t(`เปลี่ยนสินค้า ${fmt(line.approved_qty)} ชิ้น จาก ${from} เป็น ${to}?\nระบบจะคืนยอด ${from} และตัดยอด ${to} แทน (จำนวน วันที่ และ INV เท่าเดิม)`))) return;
+    if (!(await UX.confirmHold(t(`เปลี่ยนสินค้า ${fmt(line.approved_qty)} ชิ้น จาก ${from} เป็น ${to}? ระบบจะคืนยอด ${from} และตัดยอด ${to} แทน (จำนวน วันที่ และ INV เท่าเดิม)`), { confirmLabel: t("เปลี่ยนสินค้า"), cancelLabel: t("ไม่เปลี่ยน"), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") }))) return;
     $("itemChangeSave").disabled = true;
     try {
       const { error } = await sb.rpc("change_dispatch_line_item", { p_line_id: line.id, p_item_id: target.id, p_reason: reason });
@@ -1505,7 +1506,7 @@
   $("invCustomer").addEventListener("change",()=>{checkCustomerField("invCustomer","invCust");if($("invoicePicker").querySelector('input:checked'))updateInvoiceCustomerWarning();else renderInvoicePicker();});
   $("invCustomer").addEventListener("input",()=>{if($("invoicePicker").querySelector('input:checked'))updateInvoiceCustomerWarning();else renderInvoicePicker();}); $("invoicePicker").addEventListener("change",updateInvoiceCustomerWarning);
   $("invSave").onclick=async()=>{if(!canManageInvoices())return;const id=$("dInvoice").dataset.invoiceId,lines=[...$("invoicePicker").querySelectorAll('input:checked')].map(x=>x.value);$("invMsg").textContent="";if(!$("invCustomer").disabled&&!checkCustomerField("invCustomer","invCust",true)){$("invMsg").textContent=newCustomerMessage;return;}$("invSave").disabled=true;try{let error;if(id){({error}=await sb.rpc("update_invoice",{p_invoice_id:id,p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value}));if(!error&&lines.length)({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:id,p_line_ids:lines}));}else{if(!lines.length)throw new Error("เลือกรายการอย่างน้อยหนึ่งรายการ");const existing=existingInvoiceForNumber();if(existing&&existing.status!=="active")throw new Error(`${existing.inv_no} ถูกยกเลิกไปแล้ว ใช้เลขนี้ซ้ำไม่ได้`);if(existing){({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:existing.id,p_line_ids:lines}));if(!error){$("dInvoice").close();toast(`เพิ่มรายการเข้า ${existing.inv_no} แล้ว`);await reload();setTab("invoices");return;}}else{({error}=await sb.rpc("create_invoice",{p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value,p_line_ids:lines}));if(error?.code==="23505"){await reload();updateExistingInvoiceNote();throw new Error("เลข INV นี้เพิ่งถูกบันทึกจากอีกเครื่อง กด \"เพิ่มเข้า INV เดิม\" อีกครั้งเพื่อเพิ่มรายการเข้าไป");}}}if(error)throw error;$("dInvoice").close();toast("บันทึก INV แล้ว");await reload();setTab("invoices");}catch(error){$("invMsg").textContent=dbErr(error);}finally{$("invSave").disabled=false;}};
-  $("viewInvoices").addEventListener("click",async e=>{const print=e.target.closest("[data-print-request]"),newBtn=e.target.closest("[data-new-invoice-request]"),edit=e.target.closest("[data-edit-invoice]"),detach=e.target.closest("[data-detach-invoice]"),cancel=e.target.closest("[data-cancel-invoice]"),noInv=e.target.closest("[data-no-invoice]"),clearNoInv=e.target.closest("[data-clear-no-invoice]");if(print)return openDeliveryNote(print.dataset.printRequest);if(newBtn)return openInvoiceForm(null,newBtn.dataset.newInvoiceRequest);if(edit)return openInvoiceForm(edit.dataset.editInvoice);try{if(detach){if(!confirm(t("ถอดรายการนี้ออกจาก INV?")))return;const{error}=await sb.rpc("detach_invoice_line",{p_line_id:detach.dataset.detachInvoice});if(error)throw error;}else if(cancel){if(!confirm(t("ยกเลิก INV และคืนทุกรายการเป็นรอ INV?")))return;const{error}=await sb.rpc("cancel_invoice",{p_invoice_id:cancel.dataset.cancelInvoice});if(error)throw error;}else if(noInv){const reason=prompt(t("เหตุผลที่ไม่ต้องเปิด INV"));if(reason===null)return;const{error}=await sb.rpc("mark_line_no_invoice",{p_line_id:noInv.dataset.noInvoice,p_reason:reason});if(error)throw error;}else if(clearNoInv){if(!confirm(t("เปลี่ยนรายการนี้กลับเป็นรอ INV?")))return;const{error}=await sb.rpc("clear_line_no_invoice",{p_line_id:clearNoInv.dataset.clearNoInvoice});if(error)throw error;}else return;await reload();renderInvoices();}catch(error){toast(dbErr(error));}});
+  $("viewInvoices").addEventListener("click",async e=>{const print=e.target.closest("[data-print-request]"),newBtn=e.target.closest("[data-new-invoice-request]"),edit=e.target.closest("[data-edit-invoice]"),detach=e.target.closest("[data-detach-invoice]"),cancel=e.target.closest("[data-cancel-invoice]"),noInv=e.target.closest("[data-no-invoice]"),clearNoInv=e.target.closest("[data-clear-no-invoice]");if(print)return openDeliveryNote(print.dataset.printRequest);if(newBtn)return openInvoiceForm(null,newBtn.dataset.newInvoiceRequest);if(edit)return openInvoiceForm(edit.dataset.editInvoice);try{if(detach){if(!await UX.confirmHold(t("ถอดรายการนี้ออกจาก INV?"), { confirmLabel: t("ถอดออกจาก INV"), cancelLabel: t("ไม่ถอด"), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") }))return;const{error}=await sb.rpc("detach_invoice_line",{p_line_id:detach.dataset.detachInvoice});if(error)throw error;}else if(cancel){if(!await UX.confirmHold(t("ยกเลิก INV และคืนทุกรายการเป็นรอ INV?"), { confirmLabel: t("ยกเลิก INV"), cancelLabel: t("ไม่ยกเลิก"), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") }))return;const{error}=await sb.rpc("cancel_invoice",{p_invoice_id:cancel.dataset.cancelInvoice});if(error)throw error;}else if(noInv){const reason=prompt(t("เหตุผลที่ไม่ต้องเปิด INV"));if(reason===null)return;const{error}=await sb.rpc("mark_line_no_invoice",{p_line_id:noInv.dataset.noInvoice,p_reason:reason});if(error)throw error;}else if(clearNoInv){if(!confirm(t("เปลี่ยนรายการนี้กลับเป็นรอ INV?")))return;const{error}=await sb.rpc("clear_line_no_invoice",{p_line_id:clearNoInv.dataset.clearNoInvoice});if(error)throw error;}else return;await reload();renderInvoices();}catch(error){toast(dbErr(error));}});
 
   function renderAudit() {
     if (!canManageStock()) return;
@@ -2163,10 +2164,11 @@
     const e = entries.find(x => x.id === eid); if (!canDeleteEntry(e)) return;
     $("dConfirm").dataset.eid = eid;
     $("kTitle").textContent = `ลบรายการ${e.kind === "in" ? "รับเข้า" : "ส่งออก"} ${fmt(e.qty)} ชิ้น`;
-    $("kSub").textContent = `${thDate(e.date)}  ${[e.customer, e.doc_no].filter(Boolean).join(" / ")}  ยอดคงเหลือของสินค้านี้จะเปลี่ยนตาม ระบบเก็บประวัติการลบไว้`;
+    $("kSub").textContent = `${thDate(e.date)}  ${[e.customer, e.doc_no].filter(Boolean).join(" / ")}  ยอดคงเหลือของสินค้านี้จะเปลี่ยนตาม ระบบเก็บประวัติการลบไว้ · ${t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน")}`;
     $("kMsg").textContent = ""; openDlg($("dConfirm"));
   }
-  $("kOk").onclick = async () => {
+  // Deleting a stock movement changes the balance: the delete button in this dialog must be held.
+  UX.holdToConfirm($("kOk"), { hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน"), onConfirm: async () => {
     const eid = $("dConfirm").dataset.eid;
     if (!canDeleteEntry(entries.find(e => e.id === eid))) { $("kMsg").textContent = "บัญชีนี้ไม่มีสิทธิ์ลบรายการนี้"; return; }
     $("kOk").disabled = true;
@@ -2174,7 +2176,7 @@
     $("kOk").disabled = false;
     if (error) { $("kMsg").textContent = dbErr(error); return; }
     $("dConfirm").close(); toast("ลบรายการแล้ว"); reload();
-  };
+  } });
 
   /* ---------- export ---------- */
   $("exportBtn").onclick = async () => {

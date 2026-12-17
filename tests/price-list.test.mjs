@@ -5,6 +5,7 @@ import vm from "node:vm";
 
 const read = path => readFile(new URL(`../${path}`, import.meta.url), "utf8");
 const migration = await read("supabase/migrations/20261106150000_price_list.sql");
+const retailMigration = await read("supabase/migrations/20261217100000_price_list_retail_tiers.sql");
 const app = await read("app.js");
 const html = await read("index.html");
 const sw = await read("sw.js");
@@ -29,7 +30,7 @@ test("only founder and owner see the price tab", () => {
   assert.match(app, /priceRows = null/);
   assert.match(html, /id="tabPrices"[^>]*hidden/);
   assert.match(html, /<section id="viewPrices" hidden>/);
-  assert.ok(sw.includes('"./price-list.js?v=2"'));
+  assert.ok(sw.includes('"./price-list.js?v=3"'));
 });
 
 test("search, category filter, money and pack formatting", () => {
@@ -58,5 +59,24 @@ test("no price rows are committed anywhere in the public repository", async () =
     const text = await read(file);
     assert.doesNotMatch(text, /insert into public\.price_list/i, file);
     assert.doesNotMatch(text, /triplep_ex_vat\s*[:=]\s*['"]?\d/i, file);
+    assert.doesNotMatch(text, /retail_(t1|t2)_(ex|in)_vat\s*=\s*\d/i, file);
   }
+});
+
+test("retail tier migration only adds columns: no grants, policies or price values", async () => {
+  assert.equal(retailMigration, await read("supabase/47_price_list_retail_tiers.sql"));
+  for (const col of ["retail_pack", "retail_list_price", "retail_t1_ex_vat", "retail_t1_in_vat", "retail_t2_ex_vat", "retail_t2_in_vat", "retail_source"])
+    assert.match(retailMigration, new RegExp(`add column if not exists ${col} `));
+  assert.doesNotMatch(retailMigration, /\bgrant\b|create policy|insert into|update public\.price_list/i);
+});
+
+test("retail helpers: pack falls back to dealer pack, hasRetail spots rows with retail prices", () => {
+  assert.equal(P.retailPackLabel({ retail_pack: "100", pack_triplep: "10 x 10" }), "100");
+  assert.equal(P.retailPackLabel({ pack_triplep: "6" }), "6");
+  assert.equal(P.retailPackLabel({}), "-");
+  assert.equal(P.hasRetail({ retail_t1_ex_vat: 1.5 }), true);
+  assert.equal(P.hasRetail({ retail_list_price: null, retail_t1_ex_vat: undefined }), false);
+  assert.match(app, /priceMode = "retail"/);
+  assert.match(html, /data-price-mode="retail"[^>]*aria-pressed="true"/);
+  assert.match(html, /data-price-mode="dealer"/);
 });

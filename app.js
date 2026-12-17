@@ -37,7 +37,7 @@
   let customerList = [], customerIndex = new Map();   // customer master list (canonical names + aliases)
   const CUST = window.SWEEO_CUSTOMERS;
   let dashboard = null;
-  let priceRows = null, priceCategory = "", priceLoading = false;
+  let priceRows = null, priceCategory = "", priceLoading = false, priceMode = "retail";
   const priceView = window.SWEEO_PRICE_LIST;
   const valueView = window.SWEEO_STOCK_VALUE;
   let itemCosts = [];               // founder/owner only (RLS returns nothing to other roles)
@@ -1087,17 +1087,23 @@
     $("priceCount").textContent = t(`แสดง ${rows.length} รายการ`);
     if (!rows.length) { $("priceList").innerHTML = `<div class="state"><p>${esc(t("ไม่พบรายการ"))}</p></div>`; return; }
     const m = priceView.money;
-    const head = `<div class="price-row price-row-head"><span>${esc(t("ชื่อสินค้า"))}</span><span>${esc(t("วัตต์"))}</span><span>${esc(t("บรรจุ/ลัง"))}</span><span>${esc(t("ราคาร้านค้า (Dealer)"))} ${esc(t("ไม่รวม VAT"))}</span><span>${esc(t("ราคาร้านค้า (Dealer)"))} ${esc(t("รวม VAT"))}</span><span>Project ${esc(t("ไม่รวม VAT"))}</span><span>Project ${esc(t("รวม VAT"))}</span></div>`;
-    $("priceList").innerHTML = `<div class="price-table">${head}${rows.map(r => `<div class="price-row">
+    const modeRetail = priceMode === "retail";
+    document.querySelectorAll("#priceMode [data-price-mode]").forEach(b => { const on = b.dataset.priceMode === priceMode; b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on)); });
+    const ex = t("ไม่รวม VAT"), inc = t("รวม VAT"), t1 = t("1–2 ลัง"), t2 = t("3 ลังขึ้นไป"), dl = t("ราคาร้านค้า (Dealer)");
+    const cell = (cls, label, value) => `<span class="price-cell ${cls}"><small>${esc(label)}</small>${m(value)}</span>`;
+    const head = modeRetail
+      ? `<div class="price-row price-row-head retail"><span>${esc(t("ชื่อสินค้า"))}</span><span>${esc(t("วัตต์"))}</span><span>${esc(t("บรรจุ/ลัง"))}</span><span>${esc(t("ราคาตั้ง"))}</span><span>${esc(t1)} ${esc(ex)}</span><span>${esc(t1)} ${esc(inc)}</span><span>${esc(t2)} ${esc(ex)}</span><span>${esc(t2)} ${esc(inc)}</span></div>`
+      : `<div class="price-row price-row-head"><span>${esc(t("ชื่อสินค้า"))}</span><span>${esc(t("วัตต์"))}</span><span>${esc(t("บรรจุ/ลัง"))}</span><span>${esc(dl)} ${esc(ex)}</span><span>${esc(dl)} ${esc(inc)}</span><span>Project ${esc(ex)}</span><span>Project ${esc(inc)}</span></div>`;
+    $("priceList").innerHTML = `<div class="price-table">${head}${rows.map(r => `<div class="price-row${modeRetail ? " retail" : ""}">
       <div class="price-name" data-no-translate><b>${esc(r.commercial_name)}</b>${r.project_name ? `<small>Project: ${esc(r.project_name)}</small>` : ""}${r.note ? `<small>${esc(r.note)}</small>` : ""}</div>
       <span class="price-watt" data-no-translate>${esc(r.watt || "-")}</span>
-      <span class="price-pack" data-no-translate>${esc(priceView.packLabel(r))}</span>
-      <span class="price-cell tp"><small>${esc(t("ราคาร้านค้า (Dealer)"))} ${esc(t("ไม่รวม VAT"))}</small>${m(r.triplep_ex_vat)}</span>
-      <span class="price-cell tp"><small>${esc(t("ราคาร้านค้า (Dealer)"))} ${esc(t("รวม VAT"))}</small>${m(r.triplep_in_vat)}</span>
-      <span class="price-cell pj"><small>Project ${esc(t("ไม่รวม VAT"))}</small>${m(r.project_ex_vat)}</span>
-      <span class="price-cell pj"><small>Project ${esc(t("รวม VAT"))}</small>${m(r.project_in_vat)}</span>
+      <span class="price-pack" data-no-translate>${esc(modeRetail ? priceView.retailPackLabel(r) : priceView.packLabel(r))}</span>
+      ${modeRetail
+        ? `${cell("ls", t("ราคาตั้ง"), r.retail_list_price)}${cell("t1", `${t1} ${ex}`, r.retail_t1_ex_vat)}${cell("t1", `${t1} ${inc}`, r.retail_t1_in_vat)}${cell("t2", `${t2} ${ex}`, r.retail_t2_ex_vat)}${cell("t2", `${t2} ${inc}`, r.retail_t2_in_vat)}`
+        : `${cell("tp", `${dl} ${ex}`, r.triplep_ex_vat)}${cell("tp", `${dl} ${inc}`, r.triplep_in_vat)}${cell("pj", `Project ${ex}`, r.project_ex_vat)}${cell("pj", `Project ${inc}`, r.project_in_vat)}`}
     </div>`).join("")}</div>`;
   }
+  $("priceMode").addEventListener("click", e => { const b = e.target.closest("[data-price-mode]"); if (!b) return; priceMode = b.dataset.priceMode; renderPrices(); });
   $("priceQuery").addEventListener("input", renderPrices);
   $("priceChips").addEventListener("click", e => { const b = e.target.closest("[data-price-cat]"); if (!b) return; priceCategory = b.dataset.priceCat; renderPrices(); });
   $("dashboardRefresh").onclick = () => manualRefresh($("dashboardRefresh"));

@@ -13,6 +13,8 @@
     if (!a || !b || a.replace(/\s/g, "") === b.replace(/\s/g, "")) return a || b || "-";
     return `DL ${a} / PJ ${b}`;
   }
+  function retailPackLabel(row) { return row.retail_pack || row.pack_triplep || "-"; }
+  function hasRetail(row) { return [row.retail_list_price, row.retail_t1_ex_vat, row.retail_t2_ex_vat].some(v => v !== null && v !== undefined && v !== ""); }
   function categories(rows) {
     const seen = [];
     for (const row of rows) if (row.category && !seen.includes(row.category)) seen.push(row.category);
@@ -25,5 +27,5 @@
         .some(value => String(value || "").toLowerCase().includes(word))))
       .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
   }
-  root.SWEEO_PRICE_LIST = { canSeePrices, money, packLabel, categories, filterPrices };
+  root.SWEEO_PRICE_LIST = { canSeePrices, money, packLabel, retailPackLabel, hasRetail, categories, filterPrices };
 })(typeof window === "undefined" ? globalThis : window);

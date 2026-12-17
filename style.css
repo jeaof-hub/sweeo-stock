@@ -549,3 +549,14 @@ mark.diff{background:#ffe08a;color:#3d2a00;border-radius:3px;padding:0 1px;font-
 .dashboard-card .dashboard-note{margin-top:3px;color:var(--amber);font-weight:600;font-size:.76rem}
 .request-card.invoice-late{border-left:4px solid var(--amber)}.request-card.invoice-late .request-head .tag{margin-top:4px;display:inline-block}
 .request-lines .line-row>span>small:first-of-type{margin-left:.45em}
+
+/* ย้อนกลับ bar: sits above the bottom actions for 5 minutes after a save */
+.undo-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:var(--undo-bottom,calc(84px + env(safe-area-inset-bottom,0px)));z-index:21;display:flex;align-items:center;gap:8px;width:min(520px,calc(100vw - 24px));padding:8px 8px 8px 14px;border-radius:12px;background:var(--ink);color:var(--bg);box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.undo-bar[hidden]{display:none}
+.undo-bar .undo-text{flex:1;min-width:0;font-size:.9rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.undo-bar small{opacity:.7;font-variant-numeric:tabular-nums}
+.undo-bar .btn{background:transparent;color:var(--bg);border-color:rgba(255,255,255,.35)}
+.undo-bar #undoBtn{color:#ffb15c;font-weight:700}
+.undo-bar .undo-close{padding-inline:10px}
+html.undo-open .toast{bottom:calc(var(--undo-bottom,84px) + 62px)}
+#dispatchSuccessUndo[hidden]{display:none}

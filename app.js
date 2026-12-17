@@ -1301,6 +1301,56 @@
   }
   $("dispatchSuccessPrint").onclick = () => openDeliveryNote($("dDispatchSuccess").dataset.requestId);
 
+  // ---- ย้อนกลับ: for 5 minutes after recording a receipt, or cutting stock for a delivery note
+  //      (own note or an approval), offer an undo. The server re-checks the 5 minutes for delivery notes.
+  const UNDO_MS = 5 * 60 * 1000;
+  let undoState = null, undoTimer = 0;
+  function offerUndo(state) {
+    undoState = { ...state, expires: Date.now() + UNDO_MS };
+    const r = state.requestId ? dispatchRequests.find(x => x.id === state.requestId) : null;
+    $("undoText").textContent = state.kind === "receipt" ? `${t("บันทึกรับเข้าแล้ว")} ${fmt(state.count)} ${t("รายการ")}` : `${t(state.approval ? "อนุมัติแล้ว" : "ตัดสต๊อกแล้ว")} ${r?.delivery_note_no || ""}`;
+    const actions = $("actions"), lift = actions && !actions.hidden ? actions.getBoundingClientRect().height : 0;
+    document.documentElement.style.setProperty("--undo-bottom", `${Math.round(lift) + 10}px`);
+    $("undoBar").hidden = false; document.documentElement.classList.add("undo-open");
+    $("dispatchSuccessUndo").hidden = state.kind !== "dispatch";
+    clearInterval(undoTimer); tickUndo(); undoTimer = setInterval(tickUndo, 1000);
+  }
+  function clearUndo() {
+    undoState = null; clearInterval(undoTimer); $("undoBar").hidden = true; $("dispatchSuccessUndo").hidden = true;
+    document.documentElement.classList.remove("undo-open");
+  }
+  function tickUndo() {
+    const left = undoState ? undoState.expires - Date.now() : 0;
+    if (left <= 0) { clearUndo(); return; }
+    const s = Math.ceil(left / 1000); $("undoTimer").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }
+  async function runUndo(button) {
+    const state = undoState; if (!state || state.expires <= Date.now()) { clearUndo(); return; }
+    const r = state.requestId ? dispatchRequests.find(x => x.id === state.requestId) : null;
+    const message = state.kind === "receipt"
+      ? `${t("ย้อนการรับเข้า")} ${fmt(state.count)} ${t("รายการสินค้า")}? ${t("ยอดคงเหลือจะลดกลับ")}`
+      : state.approval ? `${t("ย้อนการอนุมัติ")} ${r?.delivery_note_no || ""}? ${t("คืนยอดสต๊อกและคำขอกลับไปรออนุมัติ")}`
+      : `${t("ย้อนการตัดสต๊อก")} ${r?.delivery_note_no || ""}? ${t("คืนยอดสต๊อกและยกเลิกใบส่งของนี้")}`;
+    if (!(await UX.confirmHold(message, { confirmLabel: t("ย้อนกลับ"), cancelLabel: t("ไม่ย้อน"), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") }))) return;
+    if (button) button.disabled = true;
+    try {
+      if (state.kind === "receipt") {
+        for (const id of state.movementIds) { const { error } = await sb.rpc("soft_delete_movement", { p_movement_id: id }); if (error) throw error; }
+        clearUndo(); toast(t("ย้อนการรับเข้าแล้ว"));
+      } else {
+        const { data, error } = await sb.rpc("undo_dispatch_decision", { p_request_id: state.requestId }); if (error) throw error;
+        clearUndo(); if ($("dDispatchSuccess").open) $("dDispatchSuccess").close();
+        toast(data?.status === "pending" ? t("ย้อนแล้ว คำขอกลับไปรออนุมัติ") : t("ย้อนแล้ว ยกเลิกใบส่งของและคืนยอดสต๊อก"));
+        if (data?.requester_notified) toast(t("ผู้ขอได้รับแจ้งผลอนุมัติใน LINE ไปแล้ว กรุณาแจ้งผู้ขอว่ายกเลิกการอนุมัติ"), 8000);
+      }
+      await reload();
+    } catch (e) { toast(dbErr(e), 6000); if (/5 นาที/.test(e?.message || "")) clearUndo(); }
+    finally { if (button) button.disabled = false; }
+  }
+  $("undoBtn").onclick = e => runUndo(e.currentTarget);
+  $("dispatchSuccessUndo").onclick = e => runUndo(e.currentTarget);
+  $("undoClose").onclick = clearUndo;
+
   async function dispatchAction(button) {
     const card = button.closest("[data-request]"), id = card.dataset.request, action = button.dataset.requestAction;
     button.disabled = true;
@@ -1322,7 +1372,7 @@
       else if (action === "delivery") { openDeliveryNote(id); return; }
       else if (action === "invoice") { openInvoiceForm(null, id); return; }
       toast("บันทึกคำขอแล้ว"); await reload();
-      if (approvedNow) showDispatchSuccess(id, "อนุมัติคำขอและตัดยอดเรียบร้อยแล้ว");
+      if (approvedNow) { offerUndo({ kind: "dispatch", requestId: id, approval: true }); showDispatchSuccess(id, "อนุมัติคำขอและตัดยอดเรียบร้อยแล้ว"); }
     } catch (error) { toast(dbErr(error)); } finally { button.disabled = false; }
   }
   function openVoidLine(lineId) {
@@ -1533,7 +1583,7 @@
   function renderChangeLog() {
     if (!canManageUsers()) return;
     $("changesCount").textContent = `แสดง ${fmt(stockChanges.length)} การเปลี่ยนแปลง${moreStockChanges ? "ล่าสุด" : "ทั้งหมด"} (เริ่มเก็บตั้งแต่เปิดใช้ระบบบันทึก)`;
-    const labels = { insert: "เพิ่ม", update: "แก้ไข", delete: "ลบ", soft_delete: "ลบรายการ", void_line: "ลบจากคำขอเบิก", request_qty_change: "ขอแก้จำนวน", approve_qty_change: "อนุมัติแก้จำนวน", reject_qty_change: "ปฏิเสธแก้จำนวน", request_add_line: "ขอเพิ่มสินค้า", approve_add_line: "อนุมัติเพิ่มสินค้า", reject_add_line: "ปฏิเสธเพิ่มสินค้า", cancel_add_line: "ยกเลิกเพิ่มสินค้า", link: "ผูก", unlink: "ถอด", cancel: "ยกเลิก", no_invoice: "ไม่ต้องเปิด INV", clear_no_invoice: "ยกเลิกสถานะไม่เปิด INV" };
+    const labels = { insert: "เพิ่ม", update: "แก้ไข", delete: "ลบ", soft_delete: "ลบรายการ", void_line: "ลบจากคำขอเบิก", undo_decision: "ย้อนการตัดสต๊อก", request_qty_change: "ขอแก้จำนวน", approve_qty_change: "อนุมัติแก้จำนวน", reject_qty_change: "ปฏิเสธแก้จำนวน", request_add_line: "ขอเพิ่มสินค้า", approve_add_line: "อนุมัติเพิ่มสินค้า", reject_add_line: "ปฏิเสธเพิ่มสินค้า", cancel_add_line: "ยกเลิกเพิ่มสินค้า", link: "ผูก", unlink: "ถอด", cancel: "ยกเลิก", no_invoice: "ไม่ต้องเปิด INV", clear_no_invoice: "ยกเลิกสถานะไม่เปิด INV" };
     $("changesList").innerHTML = stockChanges.length ? `<div class="log">${stockChanges.map(c => {
       const data = c.after_data || c.before_data || {};
       const title = c.entity === "items" ? "สินค้า" : c.entity === "movements" ? "รายการรับเข้า/ส่งออก" : c.entity === "invoices" ? " INV" : c.entity === "dispatch_lines" ? "รายการคำขอเบิก" : c.entity === "dispatch_line_additions" ? "ในใบส่งของ" : "รายการ INV";
@@ -2022,7 +2072,7 @@
   $("erConfirm").onclick = async () => {
     if (!entryDraft) return;
     $("erConfirm").disabled = true;
-    let error, savedRequestId = "", endCustomerError = "";
+    let error, savedRequestId = "", endCustomerError = "", savedMovementIds = [];
     if (entryDraft.kind === "out") {
       const args = { p_document_date: entryDraft.date, p_delivery_date: entryDraft.deliveryDate, p_customer: $("eCust").value.trim(), p_doc_no: entryDraft.rows[0]?.doc_no || "", p_dept: $("eDept").value.trim(), p_sale: $("eSale").value.trim(), p_note: $("eNote").value.trim(), p_lines: entryDraft.rows.map(r => ({ item_id: r.item_id, qty: r.qty, purpose: r.purpose, return_required: r.return_required, line_note: r.line_note })) };
       const requestId = entryDraft.requestId;
@@ -2035,12 +2085,13 @@
           if (saved.error) endCustomerError = dbErr(saved.error);
         }
       }
-    } else ({ error } = await sb.from("movements").insert(entryDraft.rows.map(movementRow)));
+    } else { const inserted = await sb.from("movements").insert(entryDraft.rows.map(movementRow)).select("id"); error = inserted.error; savedMovementIds = (inserted.data || []).map(r => r.id); }
     $("erConfirm").disabled = false;
     if (error) { $("erMsg").textContent = dbErr(error); return; }
     const saved = entryDraft; entryDraft = null; $("dEntryReview").close(); toast(saved.kind === "out" && ["warehouse","admin"].includes(currentRole) ? "ส่งคำขอเบิกแล้ว" : `${saved.kind === "out" ? "บันทึกส่งออก" : "บันทึกรับเข้า"}แล้ว ${saved.rows.length} รายการ`); await reload();
     if (endCustomerError) toast(`บันทึกใบเบิกแล้ว แต่บันทึกลูกค้าปลายทางไม่สำเร็จ: ${endCustomerError}`);
-    if (saved.kind === "out" && ["owner","founder"].includes(currentRole) && savedRequestId) showDispatchSuccess(savedRequestId, "เบิกสินค้าและตัดยอดเรียบร้อยแล้ว");
+    if (saved.kind === "out" && ["owner","founder"].includes(currentRole) && savedRequestId && !saved.requestId) { offerUndo({ kind: "dispatch", requestId: savedRequestId }); showDispatchSuccess(savedRequestId, "เบิกสินค้าและตัดยอดเรียบร้อยแล้ว"); }
+    if (saved.kind === "in" && savedMovementIds.length) offerUndo({ kind: "receipt", movementIds: savedMovementIds, count: saved.rows.length });
   };
 
   function openRequestEdit(id) {

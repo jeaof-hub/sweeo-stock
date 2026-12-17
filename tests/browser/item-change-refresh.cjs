@@ -63,6 +63,20 @@ async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micr
    assert.match(await card.innerText(), /แก้รหัสสินค้า: OLD-MODEL → UFO-200 · ลงผิดครั้งแรก · Aof/);
    assert.equal(await page.locator('[data-item-change="l-a"]').count(), 1);
    assert.equal(await page.locator('[data-item-change="l-b"]').count(), 0, 'line with a return has no button');
+   { // only the buttons act: tapping the item name or the empty middle of a row must not open "แก้ไขจำนวน"
+     let prompts = 0; const onDialog = d => { prompts++; d.dismiss(); }; page.on('dialog', onDialog);
+     const row = page.locator('[data-request="req-a"] .request-lines .line-row').first();
+     assert.equal(await page.locator('[data-request="req-a"] .request-lines label').count(), 0, 'rows are not <label>');
+     await row.locator('span').first().click();
+     const box = await row.boundingBox(); const act = await row.locator('.line-actions').boundingBox();
+     await page.mouse.click((box.x + act.x) / 2 + 40, box.y + box.height / 2);
+     await page.waitForTimeout(200);
+     assert.equal(prompts, 0, 'row tap opened a quantity prompt');
+     assert.equal(await page.locator('#dItemChange[open]').count(), 0);
+     await row.locator('[data-qty-edit]').click(); await page.waitForTimeout(200);
+     assert.equal(prompts, 1, 'แก้ไขจำนวน button still opens its prompt');
+     page.off('dialog', onDialog);
+   }
    await page.click('[data-item-change="l-a"]');
    await page.waitForSelector('#dItemChange[open]');
    assert.match(await page.locator('#itemChangeSub').innerText(), /TD-20261006-00001 · Shop A · 13 ชิ้น/);

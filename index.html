@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=lookalike-1">
+<link rel="stylesheet" href="style.css?v=repeat-order-1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 </head>
@@ -303,7 +303,7 @@
   <div class="dlg-head"><div><h2 id="eTitle"></h2><p id="eSub"></p></div><button class="btn x" type="button" data-close>ยกเลิก</button></div>
   <div class="dlg-body">
     <div class="lines" id="eLines"></div>
-    <div class="entry-tools"><button class="btn scan-btn" type="button" id="scanProduct">สแกนรหัสสินค้า</button><button class="btn" type="button" id="addLine">เพิ่มสินค้าอีกรายการ</button></div>
+    <div class="entry-tools"><button class="btn scan-btn" type="button" id="scanProduct">สแกนรหัสสินค้า</button><button class="btn" type="button" id="addLine">เพิ่มสินค้าอีกรายการ</button><button class="btn" type="button" id="repeatOrder">สั่งเหมือนครั้งก่อน</button></div>
     <details class="more-fields" id="eMore">
       <summary>รายละเอียดเอกสาร</summary>
     <div class="grid">
@@ -405,6 +405,11 @@
   <div class="dlg-foot"><span class="msg" id="voidLineMsg"></span><button class="btn" type="button" data-close>ไม่ลบ</button><button class="btn danger" type="button" id="voidLineSave">ลบรายการนี้</button></div>
 </div></dialog>
 
+<dialog id="dRepeat" aria-labelledby="repeatTitle"><div class="dlg">
+  <div class="dlg-head"><div><h2 id="repeatTitle">สั่งเหมือนครั้งก่อน</h2><p>เลือกลูกค้า แล้วเลือกใบส่งของที่จะใช้รายการซ้ำ</p></div><button class="btn x" type="button" data-close>ปิด</button></div>
+  <div class="dlg-body"><div class="f"><label for="repeatCustomer">ลูกค้า</label><input id="repeatCustomer" list="custList" autocomplete="off"></div><div id="repeatList" class="repeat-list"></div></div>
+</div></dialog>
+
 <dialog id="dAddLine" aria-labelledby="addLineTitle"><div class="dlg">
   <div class="dlg-head"><div><h2 id="addLineTitle">เพิ่มสินค้าในใบที่อนุมัติแล้ว</h2><p id="addLineSub"></p></div><button class="btn x" type="button" data-close>ปิด</button></div>
   <div class="dlg-body"><p class="note">รายการใหม่จะรออนุมัติจากผู้มีสิทธิ์อีกบัญชี และยังไม่ตัดสต็อกจนกว่าจะอนุมัติ</p><div id="addLineBox"></div></div>
@@ -469,8 +474,8 @@
 <datalist id="invoiceCustomerList"></datalist>
 <datalist id="endCustList"></datalist>
 
-<script src="i18n-zh-TW.js?v=lookalike-1"></script>
-<script src="i18n.js?v=lookalike-1"></script>
+<script src="i18n-zh-TW.js?v=repeat-order-1"></script>
+<script src="i18n.js?v=repeat-order-1"></script>
 <script src="pwa.js?v=2"></script>
 <script src="delivery-note.js?v=end-customer-1"></script>
 <script src="delivery-pdf.js?v=1"></script>
@@ -487,6 +492,7 @@
 <script src="production-orders.js?v=1"></script>
 <script src="line-item-change.js?v=1"></script>
 <script src="similar-items.js?v=1"></script>
-<script src="app.js?v=lookalike-1"></script>
+<script src="repeat-order.js?v=1"></script>
+<script src="app.js?v=repeat-order-1"></script>
 </body>
 </html>

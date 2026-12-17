@@ -1943,11 +1943,41 @@
     $("eDate").value = today(); $("eDeliveryDate").value = today(); $("eInv").value = ""; $("eNote").value = ""; $("eDept").value = ""; $("eMsg").textContent = "";
     $("eCust").value = kind === "in" ? "STOCK IN" : ""; $("eEndCust").value = ""; checkCustomerField("eCust", "eCust");
     $("eSave").textContent = "ตรวจสอบรายการ"; $("scanProduct").textContent = "สแกนรหัสสินค้า"; $("eMore").open = false;
+    $("repeatOrder").hidden = kind !== "out";
     $("eLines").innerHTML = ""; addLine(itemId);
     openDlg($("dEntry"));
     setTimeout(() => { const i = $("eLines").querySelector(itemId ? ".qtyin" : ".picker input"); if (i) i.focus(); }, 50);
   }
   $("addLine").onclick = () => addLine().querySelector(".picker input").focus();
+  // ---- สั่งเหมือนครั้งก่อน: copy the lines of one of the customer's recent delivery notes into the form
+  const REP = window.SWEEO_REPEAT;
+  function renderRepeat() {
+    const customer = $("repeatCustomer").value.trim(), box = $("repeatList");
+    if (!customer) { box.innerHTML = '<p class="note">พิมพ์ชื่อลูกค้าเพื่อดูใบส่งของล่าสุด</p>'; return; }
+    const notes = REP.recentNotes(dispatchRequests, customerKey, customer);
+    box.innerHTML = notes.length ? notes.map(r => {
+      const lines = activeRequestLines(r.id);
+      return `<article class="repeat-note"><div class="repeat-head"><div><b data-no-translate>${esc(r.delivery_note_no || "ฉบับเดิม")}</b><small>${esc(thDate(r.document_date))} · <span data-no-translate>${esc(customerLabel(r.customer, r.end_customer))}</span></small></div><button class="btn primary sm" type="button" data-repeat-use="${esc(r.id)}">ใช้รายการนี้</button></div>
+        <ul>${lines.map(l => `<li><span><span data-no-translate>${esc(itemName(items.get(l.item_id)) || l.model || "")}</span>${items.get(l.item_id)?.active === false ? ' <small class="repeat-off">ปิดใช้งาน</small>' : ""}</span><b>${fmt(l.approved_qty ?? l.requested_qty)}</b></li>`).join("")}</ul></article>`;
+    }).join("") : '<p class="note">ไม่พบใบส่งของของลูกค้านี้</p>';
+  }
+  function useRepeat(requestId) {
+    const r = dispatchRequests.find(x => x.id === requestId); if (!r) return;
+    const { rows, skipped } = REP.repeatLines(activeRequestLines(r.id), items);
+    [...$("eLines").children].forEach(line => { if (!line.dataset.item && !line.querySelector(".picker input").value.trim()) line.remove(); });
+    rows.forEach(row => { const line = addLine(row.item_id); line.querySelector(".qtyin").value = row.qty; line.querySelector(".purpose").value = row.purpose; line.querySelector(".return-required").checked = row.return_required; line.querySelector(".line-note").value = row.line_note; updateLineInfo(line); });
+    if (!$("eLines").children.length) addLine();
+    $("eCust").value = r.customer || ""; checkCustomerField("eCust", "eCust");
+    if (r.end_customer && !$("eEndCust").value) $("eEndCust").value = r.end_customer;
+    if (!$("eDept").value) $("eDept").value = r.dept || "";
+    if (!$("eSale").value) $("eSale").value = r.sale || "";
+    $("eMore").open = true; $("dRepeat").close();
+    toast(`${t("เติมรายการจาก")} ${r.delivery_note_no || ""} ${fmt(rows.length)} ${t("รายการสินค้า")}${skipped.length ? ` · ${t("ข้ามสินค้าที่ปิดใช้งาน")} ${skipped.join(", ")}` : ""}`, skipped.length ? 6000 : 2800);
+    const first = $("eLines").querySelector(".qtyin"); if (first) first.focus();
+  }
+  $("repeatOrder").onclick = () => { $("repeatCustomer").value = $("eCust").value.trim(); renderRepeat(); openDlg($("dRepeat")); setTimeout(() => $("repeatCustomer").focus(), 0); };
+  $("repeatCustomer").addEventListener("input", renderRepeat);
+  $("repeatList").addEventListener("click", e => { const b = e.target.closest("[data-repeat-use]"); if (b) useRepeat(b.dataset.repeatUse); });
   $("outBtn").onclick = () => openEntryForm("out");
   $("inBtn").onclick = () => openEntryForm("in");
   let entryDraft = null;

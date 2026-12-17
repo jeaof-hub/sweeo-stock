@@ -539,3 +539,10 @@ body{overscroll-behavior-x:none}
 mark.diff{background:#ffe08a;color:#3d2a00;border-radius:3px;padding:0 1px;font-weight:700}
 .sel .lookalike{display:block;margin-top:4px;padding:6px 8px;border-radius:8px;background:var(--bg);border:1px dashed var(--amber);color:var(--ink);font-size:.84rem;line-height:1.5}
 .sel .lookalike small{color:var(--muted)}.sel .lookalike [data-no-translate]{white-space:nowrap}
+
+/* สั่งเหมือนครั้งก่อน */
+.repeat-list{display:grid;gap:10px;margin-top:10px}
+.repeat-note{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface)}
+.repeat-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.repeat-head small{display:block;color:var(--muted)}
+.repeat-note ul{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}.repeat-note li{display:flex;justify-content:space-between;gap:10px;font-size:.9rem;border-top:1px dashed var(--line);padding-top:4px}
+.repeat-note .repeat-off{color:var(--red)}

@@ -534,3 +534,8 @@ html.scroll-locked body{position:fixed;left:0;right:0;width:100%;top:var(--locke
 }
 html{overflow-x:hidden;overscroll-behavior-x:none}
 body{overscroll-behavior-x:none}
+
+/* look-alike models: show what tells the picked model apart */
+mark.diff{background:#ffe08a;color:#3d2a00;border-radius:3px;padding:0 1px;font-weight:700}
+.sel .lookalike{display:block;margin-top:4px;padding:6px 8px;border-radius:8px;background:var(--bg);border:1px dashed var(--amber);color:var(--ink);font-size:.84rem;line-height:1.5}
+.sel .lookalike small{color:var(--muted)}.sel .lookalike [data-no-translate]{white-space:nowrap}

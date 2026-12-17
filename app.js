@@ -103,6 +103,9 @@
   }
   const fillDatalist = (el, values) => { el.innerHTML = values.map(v => `<option value="${esc(v)}">`).join(""); };
   const itemName = it => it ? (it.model || it.spec || it.code || "(ไม่มีชื่อรุ่น)") : "(สินค้าที่ไม่อยู่ในรายการ)";
+  const SIM = window.SWEEO_SIMILAR;
+  // model name with the characters that tell it apart from `other` wrapped in <mark>
+  const markModel = (model, other) => SIM.diffParts(model, other).map(p => p.diff ? `<mark class="diff">${esc(p.text)}</mark>` : esc(p.text)).join("");
   const hayOf = it => [it.code, it.model, it.spec, it.loc, it.type, it.dept, it.remark].join(" ").toLowerCase();
   function dbErr(err) {
     const m = (err && (err.message || err.error_description)) || "";
@@ -1870,6 +1873,8 @@
     let t = `${esc(it.code || "")} คงเหลือ <b>${fmt(c.bal)}</b>${formKind === "out" ? ` · พร้อมเบิก <b>${fmt(available)}</b>` : ""}${line.dataset.cartonQty ? ` · ลังละ <b>${fmt(Number(line.dataset.cartonQty))}</b>` : ""}`;
     if (formKind === "out" && q > 0) t += q > available ? `  <span class="warn">ขอเกินยอดพร้อมเบิก</span>` : `  หลังอนุมัติ <b>${fmt(available - q)}</b>`;
     if (formKind === "in" && q > 0) t += `  หลังรับเข้า <b>${fmt(c.bal + q)}</b>`;
+    const similar = SIM.findSimilar(it, items.values());
+    if (similar.length) t += `<span class="lookalike" role="note"><span>ตรวจรุ่นอีกครั้ง</span>: <b data-no-translate>${markModel(it.model, similar[0].model)}</b> · <span>รุ่นคล้ายกัน</span> ${similar.map(o => `<span data-no-translate>${markModel(o.model, it.model)}</span> <small>(<span>คงเหลือ</span> ${fmt(calc.get(o.id)?.bal ?? 0)})</small>`).join(", ")}</span>`;
     sel.innerHTML = t;
   }
   function wirePicker(line) {
@@ -1881,7 +1886,7 @@
       const terms = q.split(/\s+/); hits = [];
       items.forEach((it, id) => { if (terms.every(w => hayOf(it).includes(w))) hits.push(id); });
       hits = hits.slice(0, 8); on = -1;
-      box.innerHTML = hits.length ? hits.map((id, i) => { const it = items.get(id), c = calc.get(id); return `<button type="button" data-i="${i}">${esc(itemName(it))}<small>${esc(it.code || "")}  คงเหลือ ${fmt(c.bal)}  ${esc(it.dept)}</small></button>`; }).join("") : `<button type="button" disabled>ไม่พบสินค้า</button>`;
+      box.innerHTML = hits.length ? hits.map((id, i) => { const it = items.get(id), c = calc.get(id), twin = hits.map(h => items.get(h)).find(o => o !== it && it.model && SIM.isLookAlike(it.model, o.model)); return `<button type="button" data-i="${i}">${twin ? markModel(it.model, twin.model) : esc(itemName(it))}<small>${esc(it.code || "")}  คงเหลือ ${fmt(c.bal)}  ${esc(it.dept)}</small></button>`; }).join("") : `<button type="button" disabled>ไม่พบสินค้า</button>`;
       box.hidden = false;
     });
     inp.addEventListener("keydown", e => {

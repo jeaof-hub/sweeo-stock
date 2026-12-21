@@ -1,10 +1,10 @@
 /* SWEEO offline shell. Production data and authentication requests bypass caches. */
-const CACHE_NAME = "sweeo-shell-v38";
+const CACHE_NAME = "sweeo-shell-v39";
 const LEGACY_PWA_KEY = "./pwa.js";
 const SHELL = [
-  "./", "./index.html", "./style.css?v=vv-bars-1", "./theme.js?v=zh-TW-1", "./pwa.js?v=2", "./app.js?v=vv-bars-1",
-  "./realtime-lifecycle.js?v=1", "./i18n.js?v=vv-bars-1", "./i18n-zh-TW.js?v=vv-bars-1",
-  "./delivery-note.js?v=end-customer-1", "./delivery-pdf.js?v=1", "./scanner.js?v=phase-5-3", "./manual.js?v=3", "./dispatch-view.js?v=void-line-1", "./price-list.js?v=3", "./customers.js?v=1", "./stock-value.js?v=1", "./stock-count.js?v=5", "./production-orders.js?v=1", "./line-item-change.js?v=1", "./similar-items.js?v=1", "./repeat-order.js?v=1", "./lazy-lib.js?v=1", "./micro-ux.js?v=5", "./config.js",
+  "./", "./index.html", "./style.css?v=vv-bars-2", "./theme.js?v=zh-TW-1", "./pwa.js?v=2", "./app.js?v=vv-bars-2",
+  "./realtime-lifecycle.js?v=1", "./i18n.js?v=vv-bars-2", "./i18n-zh-TW.js?v=vv-bars-2",
+  "./delivery-note.js?v=end-customer-1", "./delivery-pdf.js?v=1", "./scanner.js?v=phase-5-3", "./manual.js?v=3", "./dispatch-view.js?v=void-line-1", "./price-list.js?v=3", "./customers.js?v=1", "./stock-value.js?v=1", "./stock-count.js?v=5", "./production-orders.js?v=1", "./line-item-change.js?v=1", "./similar-items.js?v=1", "./repeat-order.js?v=1", "./lazy-lib.js?v=1", "./micro-ux.js?v=6", "./config.js",
   "./site.webmanifest", "./assets/sweeo-logo.png", "./assets/app-icon-192.png",
   "./assets/app-icon-512.png", "./assets/apple-touch-icon.png"
 ];

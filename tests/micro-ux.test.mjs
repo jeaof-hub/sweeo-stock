@@ -6,8 +6,8 @@ const read = f => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 const html = read("index.html"), app = read("app.js"), css = read("style.css"), sw = read("sw.js"), ux = read("micro-ux.js");
 
 test("micro-ux loads before app.js and is cached for offline", () => {
-  assert.ok(html.indexOf('micro-ux.js?v=5') > 0 && html.indexOf('micro-ux.js?v=5') < html.indexOf('app.js?v='));
-  assert.ok(sw.includes('"./micro-ux.js?v=5"'));
+  assert.ok(html.indexOf('micro-ux.js?v=6') > 0 && html.indexOf('micro-ux.js?v=6') < html.indexOf('app.js?v='));
+  assert.ok(sw.includes('"./micro-ux.js?v=6"'));
 });
 test("stock count confirm and cancel need a hold, with the summary on screen", () => {
   assert.match(app, /UX\.holdToConfirm\(\$\("countApplyBtn"\), \{ onConfirm: applyCount/);
@@ -54,7 +54,8 @@ vm.runInNewContext(ux, uxCtx);
 const UX = uxCtx.SWEEO_UX;
 test("fixedBarShift: gap between the visible screen and the layout viewport", () => {
   assert.equal(UX.fixedBarShift(800, { offsetTop: 0, height: 800 }), 0);
-  assert.equal(UX.fixedBarShift(800, { offsetTop: 0, height: 801 }), 0, "under 2px ignored");
+  assert.equal(UX.fixedBarShift(800, { offsetTop: 0, height: 801 }), 0, "tiny gaps ignored");
+  assert.equal(UX.fixedBarShift(800, { offsetTop: -60, height: 800 }), 0, "scroll bounce / toolbar ignored, so the bar never jumps while scrolling");
   assert.equal(UX.fixedBarShift(560, { offsetTop: 0, height: 800 }), 240, "stale layout viewport after keyboard");
   assert.equal(UX.fixedBarShift(800, { offsetTop: 100, height: 500 }), -200, "keyboard open, page scrolled");
   assert.equal(UX.fixedBarShift(800, null), 0);

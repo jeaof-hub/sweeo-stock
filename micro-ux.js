@@ -212,31 +212,39 @@
      iOS can leave the layout viewport out of step with what is on screen after the keyboard closes,
      so position:fixed bars float mid-page until the next reflow. Shift them by the gap between the
      visual and layout viewports, hide them while typing on a touch screen, and nudge a reflow on blur. */
+  // Only a keyboard-sized gap counts (≥ 100px). Smaller, short-lived gaps (scroll bounce, toolbars)
+  // are ignored so the bars never jump while the page moves.
   function fixedBarShift(innerHeight, vv) {
     if (!vv || !innerHeight) return 0;
     const s = Math.round(vv.offsetTop + vv.height - innerHeight);
-    return Math.abs(s) < 2 ? 0 : s;
+    return Math.abs(s) < 100 ? 0 : s;
   }
   const isTextField = el => !!el && typeof el.matches === "function" &&
     el.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]),textarea,select,[contenteditable="true"]');
   function keepBottomBarsInView() {
     const html = doc.documentElement, vv = root.visualViewport;
     const touch = () => !!root.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
-    const update = () => html.style.setProperty("--vv-shift", `${fixedBarShift(root.innerHeight, vv)}px`);
-    if (vv) { vv.addEventListener("resize", update); vv.addEventListener("scroll", update); }
-    root.addEventListener("scroll", update, { passive: true });
-    root.addEventListener("orientationchange", () => setTimeout(update, 300));
+    let shift = 0, timer = 0;
+    const apply = () => {
+      if (html.classList.contains("typing")) return;          // bars are hidden anyway
+      const next = fixedBarShift(root.innerHeight, vv);
+      if (next !== shift) { shift = next; html.style.setProperty("--vv-shift", `${shift}px`); }
+    };
+    const settle = (ms = 250) => { clearTimeout(timer); timer = setTimeout(apply, ms); };   // only after things stop moving
+    if (vv) vv.addEventListener("resize", () => settle());
+    root.addEventListener("scroll", () => { if (shift) settle(300); }, { passive: true }); // only to clear a shift once iOS catches up
+    root.addEventListener("orientationchange", () => settle(400));
     doc.addEventListener("focusin", e => { if (touch() && isTextField(e.target)) html.classList.add("typing"); });
     doc.addEventListener("focusout", () => {
       setTimeout(() => {
         if (isTextField(doc.activeElement)) return;          // moved to another field: keyboard stays up
-        html.classList.remove("typing"); update();
         root.scrollTo(root.scrollX, root.scrollY);           // makes iOS re-place fixed elements
+        settle(350);                                         // after the keyboard has finished closing…
+        setTimeout(() => html.classList.remove("typing"), 360); // …then show the bars once, already in place
       }, 60);
-      setTimeout(update, 450);                               // after the keyboard has finished closing
     });
-    update();
-    return { update };
+    html.style.setProperty("--vv-shift", "0px");
+    return { apply };
   }
 
   root.SWEEO_UX = { fixedBarShift, keepBottomBarsInView, autoSuggest, rankSuggestions, attachSuggest, lockScrollWhileDialogOpen, watchBusyButtons, bumpOnIncrease, holdToConfirm, confirmHold, pullToRefresh, numberIn, isStandalone };

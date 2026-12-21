@@ -174,7 +174,19 @@ async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micr
    assert.equal(await page.evaluate(() => document.documentElement.classList.contains('typing')), true);
    assert.equal(await barVisible(), 'hidden', 'bar hidden while the keyboard is up');
    await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(150);
+   assert.equal(await barVisible(), 'hidden', 'still hidden while the keyboard closes (no flash in the wrong place)');
+   await page.waitForTimeout(400);
    assert.equal(await barVisible(), 'visible', 'bar back after typing');
+   { // scrolling never changes the bar position (no flicker)
+     const writes = await page.evaluate(async () => {
+       let n = 0; const html = document.documentElement, orig = html.style.setProperty.bind(html.style);
+       html.style.setProperty = (k, v, p) => { if (k === '--vv-shift') n++; return orig(k, v, p); };
+       for (let y = 0; y < 600; y += 40) { window.scrollTo(0, y); window.dispatchEvent(new Event('scroll')); await new Promise(r => requestAnimationFrame(r)); }
+       await new Promise(r => setTimeout(r, 400));
+       html.style.setProperty = orig; return n;
+     });
+     assert.equal(writes, 0, 'no position writes while scrolling');
+   }
    // a stale layout viewport (what iOS leaves after the keyboard) moves the bar to the visible bottom
    const shifted = await page.evaluate(() => {
      const real = window.visualViewport; Object.defineProperty(window, 'visualViewport', { configurable: true, value: { offsetTop: 0, height: window.innerHeight + 240, addEventListener() {} } });
@@ -186,8 +198,6 @@ async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micr
    await page.evaluate(() => document.documentElement.style.setProperty('--vv-shift', '240px'));
    const box = await page.locator('#actions').boundingBox();
    assert.ok(box.y + box.height >= 844 + 239, `bar moved down with the shift (${box.y + box.height})`);
-   await page.evaluate(() => window.dispatchEvent(new Event('scroll')));
-   assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--vv-shift')), '0px', 'reset on scroll when viewports agree');
    assert.deepEqual(errors, []);
    await page.close();
   }

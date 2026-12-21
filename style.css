@@ -560,3 +560,8 @@ mark.diff{background:#ffe08a;color:#3d2a00;border-radius:3px;padding:0 1px;font-
 .undo-bar .undo-close{padding-inline:10px}
 html.undo-open .toast{bottom:calc(var(--undo-bottom,84px) + 62px)}
 #dispatchSuccessUndo[hidden]{display:none}
+
+/* bottom bars follow the visible screen (see SWEEO_UX.keepBottomBarsInView); hidden while typing on touch screens */
+.actions{transform:translateY(var(--vv-shift,0px))}
+.undo-bar{transform:translate(-50%,var(--vv-shift,0px))}
+html.typing .actions,html.typing .undo-bar{visibility:hidden}

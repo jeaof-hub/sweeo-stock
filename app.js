@@ -324,6 +324,7 @@
   UX.autoSuggest();                                       // suggestions under customer / dept / item fields while typing
   UX.bumpOnIncrease($("pendingBadge")); UX.bumpOnIncrease($("invoiceBadge"));
   UX.pullToRefresh({ onRefresh: () => manualRefresh($("refreshBtn")) });   // installed app only
+  UX.keepBottomBarsInView();                              // เบิก/รับเข้า bar stays at the bottom of the screen on iPhone
 
   /* ---------- auth / mode ---------- */
   async function applySession(s) {

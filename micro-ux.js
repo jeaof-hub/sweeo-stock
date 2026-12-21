@@ -208,5 +208,36 @@
     return indicator;
   }
 
-  root.SWEEO_UX = { autoSuggest, rankSuggestions, attachSuggest, lockScrollWhileDialogOpen, watchBusyButtons, bumpOnIncrease, holdToConfirm, confirmHold, pullToRefresh, numberIn, isStandalone };
+  /* ---------- bottom bars stay on the visible screen (iOS) ----------
+     iOS can leave the layout viewport out of step with what is on screen after the keyboard closes,
+     so position:fixed bars float mid-page until the next reflow. Shift them by the gap between the
+     visual and layout viewports, hide them while typing on a touch screen, and nudge a reflow on blur. */
+  function fixedBarShift(innerHeight, vv) {
+    if (!vv || !innerHeight) return 0;
+    const s = Math.round(vv.offsetTop + vv.height - innerHeight);
+    return Math.abs(s) < 2 ? 0 : s;
+  }
+  const isTextField = el => !!el && typeof el.matches === "function" &&
+    el.matches('input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]),textarea,select,[contenteditable="true"]');
+  function keepBottomBarsInView() {
+    const html = doc.documentElement, vv = root.visualViewport;
+    const touch = () => !!root.matchMedia?.("(hover: none) and (pointer: coarse)").matches;
+    const update = () => html.style.setProperty("--vv-shift", `${fixedBarShift(root.innerHeight, vv)}px`);
+    if (vv) { vv.addEventListener("resize", update); vv.addEventListener("scroll", update); }
+    root.addEventListener("scroll", update, { passive: true });
+    root.addEventListener("orientationchange", () => setTimeout(update, 300));
+    doc.addEventListener("focusin", e => { if (touch() && isTextField(e.target)) html.classList.add("typing"); });
+    doc.addEventListener("focusout", () => {
+      setTimeout(() => {
+        if (isTextField(doc.activeElement)) return;          // moved to another field: keyboard stays up
+        html.classList.remove("typing"); update();
+        root.scrollTo(root.scrollX, root.scrollY);           // makes iOS re-place fixed elements
+      }, 60);
+      setTimeout(update, 450);                               // after the keyboard has finished closing
+    });
+    update();
+    return { update };
+  }
+
+  root.SWEEO_UX = { fixedBarShift, keepBottomBarsInView, autoSuggest, rankSuggestions, attachSuggest, lockScrollWhileDialogOpen, watchBusyButtons, bumpOnIncrease, holdToConfirm, confirmHold, pullToRefresh, numberIn, isStandalone };
 })(window);

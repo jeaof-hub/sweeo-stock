@@ -109,8 +109,7 @@ async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micr
     assert.ok(r.sw <= r.cw, `dEntry ${w}px: ${r.sw} > ${r.cw}`);
     assert.deepEqual(r.wide, [], `fields wider than the dialog at ${w}px`);
     await page.evaluate(() => document.getElementById('dEntry').close());
-    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowX), 'hidden');
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `page wider than ${w}px`);
+     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `page wider than ${w}px`);
    }
    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#eDate')).appearance), 'none', 'iOS date input cannot force its own width');
    // the dialog scrolls inside; the page behind is frozen and comes back to the same place
@@ -162,7 +161,20 @@ async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micr
    assert.deepEqual(await small(), [], 'main page');
    await page.click('#outBtn'); await page.waitForSelector('#dEntry[open]');
    assert.deepEqual(await small(), [], 'stock-out dialog');
-   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowX), 'hidden');
+   assert.deepEqual(errors, []);
+   await page.close();
+  }
+  { // bottom bar is never moved or hidden by typing; it stays fixed at the bottom
+   const {page,errors} = await open(browser, 'owner');
+   const bar = () => page.evaluate(() => { const a = document.getElementById('actions'), r = a.getBoundingClientRect(), cs = getComputedStyle(a); return { bottom: Math.round(r.bottom), vis: cs.visibility, pos: cs.position, tf: cs.transform }; });
+   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowX), 'visible', 'no overflow rule on html: with html and body both clipped, iPhone misplaces fixed bars');
+   const before = await bar();
+   assert.deepEqual([before.vis, before.pos, before.tf], ['visible', 'fixed', 'none']);
+   await page.tap('#q'); await page.keyboard.type('Bulb');
+   assert.equal((await bar()).vis, 'visible');
+   await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(400);
+   await page.evaluate(() => window.scrollTo(0, 400)); await page.waitForTimeout(100);
+   assert.deepEqual(await bar(), before, 'same place after typing and scrolling');
    assert.deepEqual(errors, []);
    await page.close();
   }

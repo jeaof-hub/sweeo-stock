@@ -59,8 +59,8 @@ test("service worker keeps the offline shell without relying on cache version ch
   assert.match(pwa, /updatefound/);
   assert.match(pwa, /controllerchange/);
   assert.match(pwa, /SKIP_WAITING/);
-  for (const required of ["./index.html", "./style.css?v=undo-1", "./app.js?v=undo-1", "./customers.js?v=1", "./stock-value.js?v=1", "./stock-count.js?v=5", "./production-orders.js?v=1", "./delivery-note.js?v=end-customer-1", "./pwa.js?v=2", "./site.webmanifest"]) assert.ok(source.includes(`"${required}"`), `${required} missing from shell`);
-  assert.match(source, /const CACHE_NAME = "sweeo-shell-v37"/);
+  for (const required of ["./index.html", "./style.css?v=bars-fix-3", "./app.js?v=bars-fix-3", "./customers.js?v=1", "./stock-value.js?v=1", "./stock-count.js?v=5", "./production-orders.js?v=1", "./delivery-note.js?v=end-customer-1", "./pwa.js?v=2", "./site.webmanifest"]) assert.ok(source.includes(`"${required}"`), `${required} missing from shell`);
+  assert.match(source, /const CACHE_NAME = "sweeo-shell-v40"/);
   assert.ok(source.includes('"./delivery-pdf.js?v=1"'));
 });
 

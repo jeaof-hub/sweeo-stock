@@ -324,6 +324,7 @@
   UX.autoSuggest();                                       // suggestions under customer / dept / item fields while typing
   UX.bumpOnIncrease($("pendingBadge")); UX.bumpOnIncrease($("invoiceBadge"));
   UX.pullToRefresh({ onRefresh: () => manualRefresh($("refreshBtn")) });   // installed app only
+  UX.reflowFixedBarsAfterTyping();                        // iPhone: เบิก/รับเข้า bar back at the bottom after the keyboard closes
 
   /* ---------- auth / mode ---------- */
   async function applySession(s) {

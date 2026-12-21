@@ -208,5 +208,15 @@
     return indicator;
   }
 
-  root.SWEEO_UX = { autoSuggest, rankSuggestions, attachSuggest, lockScrollWhileDialogOpen, watchBusyButtons, bumpOnIncrease, holdToConfirm, confirmHold, pullToRefresh, numberIn, isStandalone };
+  /* After the iPhone keyboard closes, ask the browser to re-place fixed bars (เบิก/รับเข้า) by scrolling to where we already are.
+     Nothing moves, hides or changes size; on other browsers it does nothing. */
+  function reflowFixedBarsAfterTyping() {
+    doc.addEventListener("focusout", () => setTimeout(() => {
+      const a = doc.activeElement;
+      if (a && typeof a.matches === "function" && a.matches("input,textarea,select")) return;
+      root.scrollTo(root.scrollX, root.scrollY);
+    }, 300));
+  }
+
+  root.SWEEO_UX = { reflowFixedBarsAfterTyping, autoSuggest, rankSuggestions, attachSuggest, lockScrollWhileDialogOpen, watchBusyButtons, bumpOnIncrease, holdToConfirm, confirmHold, pullToRefresh, numberIn, isStandalone };
 })(window);

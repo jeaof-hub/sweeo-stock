@@ -507,7 +507,6 @@ span.po-name{cursor:default}
 
 /* Phones: pages and dialogs scroll up/down only, never sideways (iPhone, 17 Dec 2026).
    iOS Safari gives date inputs and grid items a minimum width that can push a dialog wider than the screen. */
-html{overflow-x:clip}
 dialog{max-width:min(720px,100vw);overflow-x:hidden}
 .dlg,.dlg-body,.dlg-head,.dlg-foot{max-width:100%;min-width:0}
 .dlg-body{overflow-x:hidden;overscroll-behavior-x:none}
@@ -532,7 +531,8 @@ html.scroll-locked body{position:fixed;left:0;right:0;width:100%;top:var(--locke
 @media (hover:none) and (pointer:coarse){
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea{font-size:16px!important}
 }
-html{overflow-x:hidden;overscroll-behavior-x:none}
+/* not overflow-x:hidden on html: on iPhone it breaks position:fixed bars after the keyboard closes (21 Dec 2026) */
+html{overscroll-behavior-x:none}
 body{overscroll-behavior-x:none}
 
 /* look-alike models: show what tells the picked model apart */

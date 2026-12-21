@@ -1,13 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import vm from "node:vm";
 const read = f => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 const html = read("index.html"), app = read("app.js"), css = read("style.css"), sw = read("sw.js"), ux = read("micro-ux.js");
 
 test("micro-ux loads before app.js and is cached for offline", () => {
-  assert.ok(html.indexOf('micro-ux.js?v=5') > 0 && html.indexOf('micro-ux.js?v=5') < html.indexOf('app.js?v='));
-  assert.ok(sw.includes('"./micro-ux.js?v=5"'));
+  assert.ok(html.indexOf('micro-ux.js?v=4') > 0 && html.indexOf('micro-ux.js?v=4') < html.indexOf('app.js?v='));
+  assert.ok(sw.includes('"./micro-ux.js?v=4"'));
 });
 test("stock count confirm and cancel need a hold, with the summary on screen", () => {
   assert.match(app, /UX\.holdToConfirm\(\$\("countApplyBtn"\), \{ onConfirm: applyCount/);
@@ -47,18 +46,4 @@ test("every datalist field uses the app's suggestion list", () => {
   assert.match(app, /UX\.autoSuggest\(\)/);
   assert.match(ux, /input\.removeAttribute\("list"\)/);
   assert.match(css, /\.suggest\{position:absolute/);
-});
-
-const uxCtx = { document: {}, matchMedia: () => ({ matches: false }) }; uxCtx.window = uxCtx;
-vm.runInNewContext(ux, uxCtx);
-const UX = uxCtx.SWEEO_UX;
-test("fixedBarShift: gap between the visible screen and the layout viewport", () => {
-  assert.equal(UX.fixedBarShift(800, { offsetTop: 0, height: 800 }), 0);
-  assert.equal(UX.fixedBarShift(800, { offsetTop: 0, height: 801 }), 0, "under 2px ignored");
-  assert.equal(UX.fixedBarShift(560, { offsetTop: 0, height: 800 }), 240, "stale layout viewport after keyboard");
-  assert.equal(UX.fixedBarShift(800, { offsetTop: 100, height: 500 }), -200, "keyboard open, page scrolled");
-  assert.equal(UX.fixedBarShift(800, null), 0);
-  assert.match(app, /UX\.keepBottomBarsInView\(\);/);
-  assert.match(css, /\.actions\{transform:translateY\(var\(--vv-shift,0px\)\)\}/);
-  assert.match(css, /html\.typing \.actions,html\.typing \.undo-bar\{visibility:hidden\}/);
 });

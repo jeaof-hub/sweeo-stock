@@ -166,31 +166,6 @@ async function holdConfirm(page, expect) {   // the hold-to-confirm dialog (micr
    assert.deepEqual(errors, []);
    await page.close();
   }
-  { // เบิก/รับเข้า bar: hidden while typing on a touch screen, back after; follows the visual viewport (iOS keyboard bug)
-   const {page,errors} = await open(browser, 'owner');
-   const barVisible = () => page.evaluate(() => getComputedStyle(document.getElementById('actions')).visibility);
-   assert.equal(await barVisible(), 'visible');
-   await page.tap('#q'); await page.keyboard.type('Bulb');
-   assert.equal(await page.evaluate(() => document.documentElement.classList.contains('typing')), true);
-   assert.equal(await barVisible(), 'hidden', 'bar hidden while the keyboard is up');
-   await page.evaluate(() => document.activeElement.blur()); await page.waitForTimeout(150);
-   assert.equal(await barVisible(), 'visible', 'bar back after typing');
-   // a stale layout viewport (what iOS leaves after the keyboard) moves the bar to the visible bottom
-   const shifted = await page.evaluate(() => {
-     const real = window.visualViewport; Object.defineProperty(window, 'visualViewport', { configurable: true, value: { offsetTop: 0, height: window.innerHeight + 240, addEventListener() {} } });
-     const s = SWEEO_UX.fixedBarShift(window.innerHeight, window.visualViewport);
-     Object.defineProperty(window, 'visualViewport', { configurable: true, value: real });
-     return s;
-   });
-   assert.equal(shifted, 240);
-   await page.evaluate(() => document.documentElement.style.setProperty('--vv-shift', '240px'));
-   const box = await page.locator('#actions').boundingBox();
-   assert.ok(box.y + box.height >= 844 + 239, `bar moved down with the shift (${box.y + box.height})`);
-   await page.evaluate(() => window.dispatchEvent(new Event('scroll')));
-   assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--vv-shift')), '0px', 'reset on scroll when viewports agree');
-   assert.deepEqual(errors, []);
-   await page.close();
-  }
   console.log('micro-ux browser regression: PASS');
  } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exit(1); });

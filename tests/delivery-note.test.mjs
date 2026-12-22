@@ -27,7 +27,7 @@ test("approved delivery note uses approved quantity and creates original plus co
   assert.doesNotMatch(html,/SWEEO TECHNOLOGY CO\., LTD\./);
   assert.match(html,/\.sweeo-dn footer\{position:absolute;[^}]*bottom:2mm/);
   assert.equal((html.match(/class="table-bottom-rule"/g)||[]).length,2);
-  assert.match(html,/\.sweeo-dn \.table-bottom-rule\{height:1px;background:#777;margin-top:-1px/);
+  assert.match(html,/\.sweeo-dn \.table-bottom-rule\{height:0;border-top:1px solid #777;margin-top:-1px/);
 });
 
 test("embedded document parts are scoped and never print automatically", () => {

@@ -80,7 +80,23 @@ window.supabase={createClient(){
     fs.writeFileSync(path.join(output,'shared-delivery-note.pdf'),Buffer.from(bytes));
    }else assert.equal(await page.evaluate(()=>testPrintCount),1);
    await page.screenshot({path:path.join(output,device.name+'.png'),fullPage:false});
-   if(device.name==='desktop-chrome') await page.pdf({path:path.join(output,'delivery-note.pdf'),format:'A4',landscape:true,printBackground:true});
+   if(device.name==='desktop-chrome'){
+    await page.pdf({path:path.join(output,'delivery-note.pdf'),format:'A4',landscape:true,printBackground:true});
+    // Print as Chrome does by default (no background graphics), with the page scrolled and the scroll lock on:
+    // exactly 2 pages, each starting with its own header, nothing of page 2 on page 1, table closed at the bottom.
+    const printed=path.join(output,'delivery-note-print.pdf');
+    await page.pdf({path:printed,preferCSSPageSize:true,printBackground:false});
+    const {execFileSync}=require('child_process');
+    const pages=Number(/Pages:\s+(\d+)/.exec(execFileSync('pdfinfo',[printed]).toString())[1]);
+    assert.equal(pages,2,'delivery note prints on exactly 2 pages');
+    for(const n of [1,2]){
+     const text=execFileSync('pdftotext',['-f',String(n),'-l',String(n),'-layout',printed,'-']).toString();
+     assert.equal((text.match(/LASTER TECH \(THAILAND\) CO\., LTD\./g)||[]).length,1,`page ${n} has exactly one header`);
+     assert.match(text.trimStart(),/^LASTER TECH \(THAILAND\)/,`page ${n} starts with its header (not cut off at the top)`);
+    }
+    const rule=await page.evaluate(()=>{const r=document.querySelector('#deliveryNoteOverlay .table-bottom-rule');const cs=getComputedStyle(r);return cs.borderTopWidth+' '+cs.borderTopStyle;});
+    assert.equal(rule,'1px solid','table bottom line is a border, so it prints without background graphics');
+   }
    await page.click('#deliveryNoteBack');
    await page.waitForFunction(()=>document.querySelector('#deliveryNoteOverlay').hidden);
    await page.waitForFunction(()=>Math.abs(scrollY-500)<2);

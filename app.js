@@ -107,6 +107,10 @@
   const itemName = it => it ? (it.model || it.spec || it.code || "(ไม่มีชื่อรุ่น)") : "(สินค้าที่ไม่อยู่ในรายการ)";
   // Name of a delivery-note line: the item, or the model/code kept on the line when the item is no longer in the active list.
   const lineName = l => { const it = items.get(l?.item_id); return it ? itemName(it) : (l?.model || l?.code || itemName(null)); };
+  // Product photo from the spec sheet (product-images.js); nothing when the model has none.
+  const photoOf = it => window.SWEEO_PRODUCT_IMAGES?.url(it) || "";
+  const photoTag = (it, cls, size, lazy = true) => { const src = photoOf(it); return src ? `<img class="product-photo ${cls}" src="${esc(src)}" alt="" width="${size}" height="${size}"${lazy ? ' loading="lazy"' : ""} decoding="async">` : ""; };
+  document.addEventListener("error", e => { if (e.target?.matches?.("img.product-photo")) { e.target.closest(".has-photo")?.classList.remove("has-photo"); e.target.remove(); } }, true);   // offline or missing: plain text row
   const SIM = window.SWEEO_SIMILAR;
   // model name with the characters that tell it apart from `other` wrapped in <mark>
   const markModel = (model, other) => SIM.diffParts(model, other).map(p => p.diff ? `<mark class="diff">${esc(p.text)}</mark>` : esc(p.text)).join("");
@@ -760,7 +764,7 @@
         g = `<div class="gauge" aria-hidden="true"><div class="track" style="background:${trackColor}"><div class="fill" style="width:${pct}%;background:${stockColor}"></div></div><div class="legend"><span>0</span><span>สเกลคงเหลือ ${fmt(stockScale)}+</span></div></div>`;
       }
       const coverText = mode === "member" && months != null ? `พอขายอีก ${fmt(months)} เดือน` : "–";
-      return `<button type="button" class="item" data-id="${esc(id)}"><div class="model">${esc(itemName(it))}</div>
+      return `<button type="button" class="item${photoOf(it) ? " has-photo" : ""}" data-id="${esc(id)}">${photoTag(it, "in-list", 46)}<div class="model">${esc(itemName(it))}</div>
         <div class="qty"><b class="${c.bal < 0 ? "neg" : ""}">${fmt(c.bal)}</b><small>คงเหลือ</small></div>
         <div class="spec">${esc(it.model ? it.spec : "")}</div>
         <div class="table-cell code">${esc(it.code || "–")}</div><div class="table-cell location">${mode !== "visitor" ? esc(it.loc || "–") : esc(it.type || "–")}</div><div class="table-cell cover-cell">${esc(coverText)}</div>
@@ -1722,7 +1726,7 @@
     $("dItem").dataset.id = id;
     $("iTitle").textContent = itemName(it); $("iSub").textContent = it.model ? it.spec : "";
     if (mode === "visitor") {
-      $("iBody").innerHTML = `<div class="flow" style="grid-template-columns:1fr"><div class="bal"><small>คงเหลือ</small><b class="${c.bal < 0 ? "neg" : ""}">${fmt(c.bal)}</b></div></div>
+      $("iBody").innerHTML = `${photoTag(it, "in-detail", 220, false)}<div class="flow" style="grid-template-columns:1fr"><div class="bal"><small>คงเหลือ</small><b class="${c.bal < 0 ? "neg" : ""}">${fmt(c.bal)}</b></div></div>
         <dl class="meta"><dt>รหัสสินค้า</dt><dd>${esc(it.code || "–")}</dd><dt>ประเภท</dt><dd>${esc(it.type)}</dd><dt>แผนก</dt><dd>${esc(it.dept)}</dd></dl>
         <p class="note">สอบถามรายละเอียดเพิ่มเติมกับฝ่ายขาย</p>`;
       openDlg($("dItem")); return;
@@ -1730,7 +1734,7 @@
     const hist = entries.filter(e => e.item_id === id).sort(newerFirst);
     const avg = Number(it.avg_month), rop = Number(it.rop) || 0;
     const cover = avg > 0 ? c.bal / avg : null;
-    let h = `<div class="flow"><div><small>ยอดยกมา</small><b>${fmt(Number(it.opening))}</b></div><div><small>รับเข้า</small><b>${fmt(c.inQ)}</b></div><div><small>ส่งออก</small><b>${fmt(c.out)}</b></div><div class="bal"><small>คงเหลือ</small><b class="${c.bal < 0 ? "neg" : ""}">${fmt(c.bal)}</b></div></div>
+    let h = `${photoTag(it, "in-detail", 220, false)}<div class="flow"><div><small>ยอดยกมา</small><b>${fmt(Number(it.opening))}</b></div><div><small>รับเข้า</small><b>${fmt(c.inQ)}</b></div><div><small>ส่งออก</small><b>${fmt(c.out)}</b></div><div class="bal"><small>คงเหลือ</small><b class="${c.bal < 0 ? "neg" : ""}">${fmt(c.bal)}</b></div></div>
       ${canRecord() || canManageStock() ? `<div class="btnrow">${canDispatch() ? `<button class="btn primary sm" type="button" data-act="out">${["warehouse","admin"].includes(currentRole) ? "ส่งคำขอเบิกรายการนี้" : "เบิกรายการนี้"}</button>` : ""}${canReceive() ? '<button class="btn sm" type="button" data-act="in">รับเข้า</button>' : ""}${canManageStock() ? '<button class="btn sm" type="button" data-act="count">ปรับยอดตามการนับ</button><button class="btn sm" type="button" data-act="edit">แก้ไขข้อมูลสินค้า</button>' : ""}</div>` : ""}
       <dl class="meta"><dt>รหัสสินค้า</dt><dd>${esc(it.code || "–")}</dd><dt>ประเภท</dt><dd>${esc(it.type)}</dd><dt>แผนก</dt><dd>${esc(it.dept)}</dd><dt>ที่เก็บ</dt><dd>${esc(it.loc || "–")}</dd>
       ${it.avg_month != null ? `<dt>ขายเฉลี่ยต่อเดือน</dt><dd>${fmt(avg)} ชิ้น${demandNote(it)}</dd>` : ""}${rop ? `<dt>จุดสั่งผลิต</dt><dd>${fmt(rop)} ชิ้น${c.status ? " (" + statusLabel[c.status] + ")" : ""}</dd>` : ""}${onOrder.get(id) ? `<dt>สั่งผลิตแล้ว รอของ</dt><dd>${fmt(onOrder.get(id).remaining)} ชิ้น · ${esc(onOrder.get(id).lots.join(", "))} · สั่งเมื่อ ${thDate(onOrder.get(id).since)}</dd>` : ""}
@@ -2017,7 +2021,7 @@
       const terms = q.split(/\s+/); hits = [];
       items.forEach((it, id) => { if (terms.every(w => hayOf(it).includes(w))) hits.push(id); });
       hits = hits.slice(0, 8); on = -1;
-      box.innerHTML = hits.length ? hits.map((id, i) => { const it = items.get(id), c = calc.get(id), twin = hits.map(h => items.get(h)).find(o => o !== it && it.model && SIM.isLookAlike(it.model, o.model)); return `<button type="button" data-i="${i}">${twin ? markModel(it.model, twin.model) : esc(itemName(it))}<small>${esc(it.code || "")}  คงเหลือ ${fmt(c.bal)}  ${esc(it.dept)}</small></button>`; }).join("") : `<button type="button" disabled>ไม่พบสินค้า</button>`;
+      box.innerHTML = hits.length ? hits.map((id, i) => { const it = items.get(id), c = calc.get(id), twin = hits.map(h => items.get(h)).find(o => o !== it && it.model && SIM.isLookAlike(it.model, o.model)); return `<button type="button" data-i="${i}"${photoOf(it) ? ' class="has-photo"' : ""}>${photoTag(it, "in-picker", 40, false)}${twin ? markModel(it.model, twin.model) : esc(itemName(it))}<small>${esc(it.code || "")}  คงเหลือ ${fmt(c.bal)}  ${esc(it.dept)}</small></button>`; }).join("") : `<button type="button" disabled>ไม่พบสินค้า</button>`;
       box.hidden = false;
     });
     inp.addEventListener("keydown", e => {

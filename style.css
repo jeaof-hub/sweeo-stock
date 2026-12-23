@@ -563,3 +563,9 @@ mark.diff{background:#ffe08a;color:#3d2a00;border-radius:3px;padding:0 1px;font-
 .undo-bar .undo-close{padding-inline:10px}
 html.undo-open .toast{bottom:calc(var(--undo-bottom,84px) + 62px)}
 #dispatchSuccessUndo[hidden]{display:none}
+/* Product photos (product-images.js). Always on white: the spec-sheet photos have a white background. */
+.product-photo{object-fit:contain;background:#fff;border-radius:8px}
+.product-photo.in-list{position:absolute;left:12px;top:12px;width:46px;height:46px;border:1px solid var(--line)}
+.item.has-photo{position:relative}.item.has-photo .model,.item.has-photo .spec{padding-left:56px}.item.has-photo .spec{min-height:22px}
+.product-photo.in-detail{display:block;width:220px;height:220px;max-width:70%;margin:0 auto 14px;border:1px solid var(--line);border-radius:12px}
+.sugg button.has-photo{position:relative;min-height:56px;padding-left:62px}.product-photo.in-picker{position:absolute;left:12px;top:8px;width:40px;height:40px;border:1px solid var(--line)}

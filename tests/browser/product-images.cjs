@@ -24,8 +24,11 @@ const mock = role => `window.supabase={createClient(){const T={items:${JSON.stri
   assert.ok(box[0] < box[1], 'photo does not cover the model name');
   await p.screenshot({path:`${out}/list-${role||'visitor'}-${w}.png`});
   await p.click('.item[data-id="3"]'); await p.waitForSelector('#iBody img.in-detail'); await p.waitForTimeout(200); await p.screenshot({path:`${out}/detail-${role||'visitor'}-${w}.png`}); await p.keyboard.press('Escape');
-  if (role) { await p.evaluate(() => document.getElementById('outBtn').click()); await p.fill('#eLines .picker input','200'); await p.waitForTimeout(250); assert.equal(await p.locator('.sugg img.in-picker').count(), 2); await p.screenshot({path:`${out}/picker-${w}.png`}); }
+  if (role) { await p.evaluate(() => document.getElementById('outBtn').click()); await p.fill('#eLines .picker input','200'); await p.waitForTimeout(250); assert.equal(await p.locator('.sugg img.in-picker').count(), 2);
+   if (w < 640) assert.ok(await p.evaluate(() => { const s = document.querySelector('.sugg').getBoundingClientRect(); return s.width > innerWidth * .75 && s.right <= innerWidth; }), 'suggestions use the phone width'); await p.screenshot({path:`${out}/picker-${w}.png`}); }
   assert.deepEqual(errors, []); await c.close();
  }
+ { const c = await b.newContext({viewport:{width:844,height:390},serviceWorkers:'block'}), p = await c.newPage(); await p.route('https://**', r => r.abort()); await p.route('**/supabase.js', r => r.fulfill({contentType:'application/javascript',body:mock('owner')}));
+  await p.goto(base,{waitUntil:'load'}); await p.waitForSelector('#list .item'); await p.evaluate(() => scrollTo(0, 600)); assert.ok(await p.evaluate(() => document.querySelector('header.top').getBoundingClientRect().bottom < 0), 'sideways phone: header scrolls away'); await c.close(); }
  await b.close(); console.log('product-images browser regression: PASS');
 })().catch(e => { console.error(e); process.exit(1); });

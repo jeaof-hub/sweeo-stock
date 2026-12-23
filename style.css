@@ -569,3 +569,7 @@ html.undo-open .toast{bottom:calc(var(--undo-bottom,84px) + 62px)}
 .item.has-photo{position:relative}.item.has-photo .model,.item.has-photo .spec{padding-left:56px}.item.has-photo .spec{min-height:22px}
 .product-photo.in-detail{display:block;width:220px;height:220px;max-width:70%;margin:0 auto 14px;border:1px solid var(--line);border-radius:12px}
 .sugg button.has-photo{position:relative;min-height:56px;padding-left:62px}.product-photo.in-picker{position:absolute;left:12px;top:8px;width:40px;height:40px;border:1px solid var(--line)}
+/* Phones: item suggestions use the whole line, so a photo does not squeeze the model name. */
+@media (max-width:640px){.picker .sugg{right:auto;width:calc(100vw - 66px)}}
+/* Phone held sideways: the header scrolls away, or it would cover most of the list. */
+@media (max-height:480px){header.top{position:static}}

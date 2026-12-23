@@ -16,9 +16,10 @@ test("colour temperatures share a photo; different housings do not", () => {
   assert.equal(name("LEM-CL16C5F8"), "mr16-downlight"); assert.equal(name("LEM-MR16C5F8"), "mr16-lem");
   assert.notEqual(name("LUM-T8C181228-RG"), name("LUM-T8C181228-RGS"));
   assert.notEqual(name("LHC-UFO200B-6590"), name("LOC-HB68-200H-65H00192"));
+  for (const m of ["LRM-KitC2229", "LRM-KitN2228", "LRM-KitW2228", "LSA-KitC2428", "LFM-KitW2227"]) assert.equal(name(m), "circular-22w", m);   // same housing for 22W and 24W, confirmed by Aof 23 Dec 2026
   assert.equal(name("lfm-kitcnw3528"), "circular-35w-3color");
 });
 test("spare parts, covers and unknown models get no photo instead of a guess", () => {
-  for (const m of ["LHC-UFO150B-Driver", "LHC-UFO100B-6590-LS", "LHC-UFO200B-LAMPSHADE", "LKM-kit C1728", "LRM-KitN2228", "LUM-T8C181228-G", "ZZ-1", ""]) assert.equal(P.url({ model: m }), "", m);
+  for (const m of ["LHC-UFO150B-Driver", "LHC-UFO100B-6590-LS", "LHC-UFO200B-LAMPSHADE", "LKM-kit C1728", "LRM-Kit 330-PVC", "LUM-T8C181228-G", "ZZ-1", ""]) assert.equal(P.url({ model: m }), "", m);
   assert.equal(P.url(null), "");
 });

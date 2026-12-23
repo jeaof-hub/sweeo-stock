@@ -9,7 +9,7 @@
     [/^LKM-A19[CNW]0528$/, "bulb-lkm-5w"], [/^LKM-A19[CNW]0728$/, "bulb-lkm-7w"], [/^LKM-A19[CNW]0928$/, "bulb-lkm-9w"],
     [/^LKM-A19[CNW]1228-L$/, "bulb-lkm-12w"], [/^LKM-A19[CNW]1328$/, "bulb-lkm-13w"], [/^LKM-A19[CNW]1528-L$/, "bulb-lkm-15w-l"], [/^LKM-A19[CNW]1528$/, "bulb-lkm-15w"],
     [/^LKM-T140[CW]F8-50W-L$/, "bulb-t140-50w"], [/^LOM-A19[CNW]528-G$/, "bulb-glass-5w"], [/^LOM-A19[CNW]728-G$/, "bulb-glass-7w"], [/^LUM-A19CNW122[78]$/, "bulb-3color-12w"],
-    [/^LFM-KIT[CNW]152[89]$/, "circular-15w"], [/^LFM-KIT[CNW]222[78]$/, "circular-22w"], [/^LFM-KIT[CNW]352[78](-L)?$/, "circular-35w"], [/^LFM-KITCNW3528$/, "circular-35w-3color"],
+    [/^LFM-KIT[CNW]152[89]$/, "circular-15w"], [/^(LFM-KIT[CNW]222[78]|LRM-KIT[CNW]222[89]|LSA-KIT[CNW]2428)$/, "circular-22w"], [/^LFM-KIT[CNW]352[78](-L)?$/, "circular-35w"], [/^LFM-KITCNW3528$/, "circular-35w-3color"],
     [/^LKM-DL[CNW]S27R0928-4$/, "downlight-round-9w"], [/^LKM-DL[CNW]S27R1728-6$/, "downlight-round-17w"], [/^LKM-DL[CNW]S27R2428-8$/, "downlight-round-24w"],
     [/^LKM-DL[CNW]S27S0928$/, "downlight-square-9w"], [/^LKM-DL[CNW]S27S1728$/, "downlight-square-17w"], [/^LKM-DL[CNW]S27S2428$/, "downlight-square-24w"],
     [/^LKM-DLCNW27R1728$/, "downlight-3color-17w"], [/^LZM-DL[CNW]R12F8$/, "downlight-slim-12w"], [/^LZM-DL[CNW]R12F8-SM$/, "downlight-surface-12w"],

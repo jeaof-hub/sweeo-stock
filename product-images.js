@@ -26,14 +26,14 @@
     [/^LHC-TLD05-60-/, "solar-street-60w"], [/^LHC-TLD05-100-/, "solar-street-100w"], [/^LHC-TLD05-150-/, "solar-street-150w"],
     [/^LHC-BL06LD100-/, "street-bl06-100w"], [/^LHC-LD(30|50|100|150)-/, "street-ld"], [/^LOC-ST19-50-/, "street-st19-50w"], [/^LOZ-LD(25|55)KS-/, "street-ldks"],
     [/^LAM-T6CS1812F8-AP$/, "t6-18w-ap"], [/^LAM-T6[CNW]S1812F8$/, "t6-18w"], [/^LAM-T6CS2412F8$/, "t6-24w"],
-    [/^LFM-T8[CNW]090627-GF$/, "t8-fitting-9w"], [/^LFM-T8[CNW]090628-GFM$/, "t8-fitting-9w-mid"], [/^LFM-T8[CNW]090627-G$/, "t8-lfm-9w"], [/^LKM-T8[CNW]090628-G$/, "t8-lkm-9w"], [/^LOP-T8CS0906F8-L$/, "t8-lop-9w"],
-    [/^LFM-T8[CNW]181227-GF$/, "t8-fitting-18w"], [/^LFM-T8[CNW]181228-GFM$/, "t8-fitting-18w-mid"], [/^LFM-T8[CNW]181228-G-S$/, "t8-single-end-18w"], [/^LFM-T8[CNW]181227-G$/, "t8-lfm-18w"],
+    [/^LFM-T8[CNW](0906|1812)2[78]-GFM?$/, "t8-fitting"], [/^T8 FITTING BOX$|^LED T8 18W 6500K GLASS FITTING, SINGLE END$/, "t8-fitting"], [/^LFM-T8[CNW]090627-G$/, "t8-lfm-9w"], [/^LKM-T8[CNW]090628-G$/, "t8-lkm-9w"], [/^LOP-T8CS0906F8-L$/, "t8-lop-9w"],
+    [/^LFM-T8[CNW]181228-G-S$/, "t8-single-end-18w"], [/^LFM-T8[CNW]181227-G$/, "t8-lfm-18w"],
     [/^LOI-T8CS1812F8-L$/, "t8-loi-18w"], [/^LOI-T8W1212F8$/, "t8-loi-12w"], [/^LOM-T8CS1812F8$/, "t8-lom-18w"], [/^LUM-T8[CNW]181228-RG$/, "t8-insert-18w"], [/^LUM-T8[CNW]181228-RGS$/, "t8-switch-18w"]
   ];
   const cache = new Map();
-  // Item → address of its photo, or "".
+  // Item → address of its photo, or "". An item without a model name is matched on its description.
   function url(item) {
-    const model = String(item?.model || "").trim().toUpperCase(); if (!model) return "";
+    const model = String(item?.model || item?.spec || "").trim().toUpperCase(); if (!model) return "";
     if (!cache.has(model)) { const hit = RULES.find(([pattern]) => pattern.test(model)); cache.set(model, hit ? `${DIR}${hit[1]}.webp` : ""); }
     return cache.get(model);
   }

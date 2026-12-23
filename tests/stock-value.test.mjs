@@ -38,7 +38,7 @@ test("filter and sort", () => {
   assert.deepEqual(V.filterRows(s.rows, { query: "project" }).map(r => r.item.id), ["c"]);
 });
 test("app loads costs only for founder/owner and tolerates a missing table", () => {
-  assert.match(app, /priceView\.canSeePrices\(currentRole\) \? withSignal\(sb\.from\("item_costs"\)/);
+  assert.match(app, /priceView\.canSeePrices\(currentRole\) \? fetchAllResult\(\(\) => sb\.from\("item_costs"\)/);
   assert.match(app, /itemCosts = costRows\.error \? \[\]/);
   assert.match(app, /\$\("tabValue"\)\.hidden = !priceView\.canSeePrices\(currentRole\)/);
 });

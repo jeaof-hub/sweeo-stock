@@ -7,7 +7,7 @@
   const updateBanner = document.getElementById("updateBanner");
   const updateButton = document.getElementById("updateBtn");
   const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);   // iPadOS calls itself a Mac
   let installPrompt = null;
   let waitingWorker = null;
   let reloadingForUpdate = false;

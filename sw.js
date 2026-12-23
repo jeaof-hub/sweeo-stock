@@ -1,9 +1,9 @@
 /* SWEEO offline shell. Production data and authentication requests bypass caches. */
-const CACHE_NAME = "sweeo-shell-v41";
+const CACHE_NAME = "sweeo-shell-v42";
 const LEGACY_PWA_KEY = "./pwa.js";
 const SHELL = [
-  "./", "./index.html", "./style.css?v=print-fix-1", "./theme.js?v=zh-TW-1", "./pwa.js?v=2", "./app.js?v=print-fix-1",
-  "./realtime-lifecycle.js?v=1", "./i18n.js?v=print-fix-1", "./i18n-zh-TW.js?v=print-fix-1",
+  "./", "./index.html", "./style.css?v=audit-1", "./theme.js?v=zh-TW-1", "./pwa.js?v=3", "./app.js?v=audit-1",
+  "./realtime-lifecycle.js?v=1", "./i18n.js?v=audit-1", "./i18n-zh-TW.js?v=audit-1",
   "./delivery-note.js?v=print-2", "./delivery-pdf.js?v=1", "./scanner.js?v=phase-5-3", "./manual.js?v=3", "./dispatch-view.js?v=void-line-1", "./price-list.js?v=3", "./customers.js?v=1", "./stock-value.js?v=1", "./stock-count.js?v=5", "./production-orders.js?v=1", "./line-item-change.js?v=1", "./similar-items.js?v=1", "./repeat-order.js?v=1", "./lazy-lib.js?v=1", "./micro-ux.js?v=7", "./config.js",
   "./site.webmanifest", "./assets/sweeo-logo.png", "./assets/app-icon-192.png",
   "./assets/app-icon-512.png", "./assets/apple-touch-icon.png"
@@ -35,12 +35,13 @@ function isProductionData(url) {
 self.addEventListener("fetch", event => {
   const request = event.request;
   const url = new URL(request.url);
-  if (request.method !== "GET" || url.origin !== self.location.origin || isProductionData(url)) return;
+  if (request.method !== "GET" || url.origin !== self.location.origin || isProductionData(url) || url.searchParams.has("check")) return;   // ?check= is the ↻ version check
 
   event.respondWith(fetch(request).then(response => {
     if (response.ok && response.type === "basic") {
       const cacheKey = request.mode === "navigate" ? new Request("./index.html") : request;
-      event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(cacheKey, response.clone())));
+      const copy = response.clone();   // before the page starts reading the body, or the copy fails
+      event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.put(cacheKey, copy)));
     }
     return response;
   }).catch(async () => {

@@ -82,7 +82,7 @@
     const t = document.createElement("div"); t.className = "toast"; t.setAttribute("role", "status"); t.textContent = msg;
     document.body.appendChild(t); setTimeout(() => t.remove(), ms);
   }
-  const openDlg = d => { if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute("open", ""); };
+  const openDlg = d => { if (!d.open) delete d.dataset.dirty; if (d.showModal) { if (!d.open) d.showModal(); } else d.setAttribute("open", ""); };
   document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => b.closest("dialog").close()));
   document.querySelectorAll("dialog:not(#scanner)").forEach(d => {
     let backdropPointer = null;
@@ -90,9 +90,10 @@
       backdropPointer = e.target === d ? e.pointerId : null;
     });
     d.addEventListener("pointerup", e => {
-      if (backdropPointer === e.pointerId && e.target === d) d.close();
+      if (backdropPointer === e.pointerId && e.target === d && !d.dataset.dirty) d.close();   // typed input is only dropped by the close button
       backdropPointer = null;
     });
+    if (!["dRepeat", "dLogin"].includes(d.id)) d.addEventListener("input", () => { d.dataset.dirty = "1"; });
     d.addEventListener("pointercancel", () => { backdropPointer = null; });
     d.addEventListener("close", () => { backdropPointer = null; });
   });
@@ -104,6 +105,8 @@
   }
   const fillDatalist = (el, values) => { el.innerHTML = values.map(v => `<option value="${esc(v)}">`).join(""); };
   const itemName = it => it ? (it.model || it.spec || it.code || "(ไม่มีชื่อรุ่น)") : "(สินค้าที่ไม่อยู่ในรายการ)";
+  // Name of a delivery-note line: the item, or the model/code kept on the line when the item is no longer in the active list.
+  const lineName = l => { const it = items.get(l?.item_id); return it ? itemName(it) : (l?.model || l?.code || itemName(null)); };
   const SIM = window.SWEEO_SIMILAR;
   // model name with the characters that tell it apart from `other` wrapped in <mark>
   const markModel = (model, other) => SIM.diffParts(model, other).map(p => p.diff ? `<mark class="diff">${esc(p.text)}</mark>` : esc(p.text)).join("");
@@ -112,7 +115,7 @@
     const m = (err && (err.message || err.error_description)) || "";
     if (/row-level security|permission denied/i.test(m)) return "บัญชีนี้ไม่มีสิทธิ์บันทึกข้อมูล ติดต่อผู้ดูแลระบบ";
     if (/JWT|expired|session/i.test(m)) return "หมดเวลาการเข้าสู่ระบบ ออกจากระบบแล้วเข้าใหม่";
-    if (/Failed to fetch|NetworkError/i.test(m)) return "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่";
+    if (/Failed to fetch|NetworkError|Load failed|network connection was lost/i.test(m)) return "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่";
     if (/dispatch_lines_active_item|dispatch_request_lines_request_id_item_id_key/i.test(m)) return "มีสินค้าซ้ำในใบเดียวกันด้วยวัตถุประสงค์เดียวกัน ให้รวมจำนวนเป็นบรรทัดเดียว";
     return m ? "บันทึกไม่สำเร็จ: " + m : "บันทึกไม่สำเร็จ ลองอีกครั้ง";
   }
@@ -165,29 +168,31 @@
     await loadStockCount(signal);
   }
   async function loadMember(signal) {
+    const run = sessionRun;
     const [its, mvs, audit, st, changes, requests, requestLines, pendingTotals, invoiceRows, dashboardResult, additions, customerRows, aliasRows, costRows, demandRows, returnRows, poRows, poLineRows, itemChangeRows] = await Promise.all([
       fetchAll(() => sb.from("items").select("*").eq("active", true).order("id"), signal),
       fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,dispatch_request_line_id").is("deleted_at", null).order("id"), signal),
-      canManageStock() ? fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,deleted_at,deleted_by").not("deleted_at", "is", null).order("deleted_at", { ascending: false }), signal) : Promise.resolve([]),
+      canManageStock() ? fetchAll(() => sb.from("movements").select("id,item_id,code,model,date,kind,qty,customer,doc_no,dept,sale,note,source,created_at,created_by,deleted_at,deleted_by").not("deleted_at", "is", null).order("deleted_at", { ascending: false }).order("id"), signal) : Promise.resolve([]),
       withSignal(sb.rpc("staff_display_names"), signal),
       canManageUsers() ? withSignal(sb.from("stock_audit").select("id,occurred_at,actor_id,entity,entity_id,action,before_data,after_data").order("id", { ascending: false }).limit(201), signal) : Promise.resolve({ data: [] }),
       fetchAllResult(() => sb.from("dispatch_requests").select("*").order("created_at", { ascending: false }).order("id"), signal),
       fetchAllResult(() => sb.from("dispatch_request_lines").select("*").order("item_id").order("id"), signal),
       withSignal(sb.rpc("dispatch_pending_totals"), signal),
       canManageInvoices() || currentRole === "warehouse"
-        ? fetchAll(() => sb.from("invoices").select("*").order("inv_date", { ascending: false }), signal)
+        ? fetchAll(() => sb.from("invoices").select("*").order("inv_date", { ascending: false }).order("id"), signal)
         : Promise.resolve([]),
       withSignal(sb.rpc("dashboard_summary"), signal),
       canManageStock() ? fetchAllResult(() => sb.from("dispatch_line_additions").select("*").order("requested_at", { ascending: false }).order("id"), signal) : Promise.resolve({ data: [] }),
-      withSignal(sb.from("customers").select("*").order("name"), signal),
-      withSignal(sb.from("customer_aliases").select("alias_key,alias,customer_id"), signal),
-      priceView.canSeePrices(currentRole) ? withSignal(sb.from("item_costs").select("item_id,unit_cost,as_of,note"), signal) : Promise.resolve({ data: [] }),
-      withSignal(sb.from("item_demand").select("*"), signal),
+      fetchAllResult(() => sb.from("customers").select("*").order("name").order("id"), signal),
+      fetchAllResult(() => sb.from("customer_aliases").select("alias_key,alias,customer_id").order("alias_key"), signal),
+      priceView.canSeePrices(currentRole) ? fetchAllResult(() => sb.from("item_costs").select("item_id,unit_cost,as_of,note").order("item_id"), signal) : Promise.resolve({ data: [] }),
+      fetchAllResult(() => sb.from("item_demand").select("*").order("item_id"), signal),
       fetchAllResult(() => sb.from("dispatch_returns").select("*").order("id"), signal),
-      withSignal(sb.from("production_orders").select("*").order("order_date", { ascending: false }), signal),
-      withSignal(sb.from("production_order_lines").select("*"), signal),
+      fetchAllResult(() => sb.from("production_orders").select("*").order("order_date", { ascending: false }).order("id"), signal),
+      fetchAllResult(() => sb.from("production_order_lines").select("*").order("id"), signal),
       fetchAllResult(() => sb.from("dispatch_line_item_changes").select("*").order("changed_at").order("id"), signal)
     ]);
+    if (run !== sessionRun) return;   // signed out or switched account while loading: drop this answer
     items = new Map(its.map(r => [r.id, r]));
     // Computed demand (migration 38) replaces the hand-set average and ROP; hand-set values stay as the fallback.
     if (!demandRows.error) for (const d of demandRows.data || []) {
@@ -198,8 +203,11 @@
     entries = mvs.map(m => ({ ...m, qty: Number(m.qty), date: m.date ? String(m.date).slice(0, 10) : null }));
     deletedEntries = audit.map(m => ({ ...m, qty: Number(m.qty), date: m.date ? String(m.date).slice(0, 10) : null }));
     if (changes.error) throw changes.error;
-    stockChanges = (changes.data || []).slice(0, 200);
-    moreStockChanges = (changes.data || []).length > 200;
+    // Keep the older pages the user already opened with "โหลดรายการเก่าเพิ่ม".
+    const newest = (changes.data || []).slice(0, 200), oldestNew = newest.at(-1)?.id;
+    const older = newest.length === 200 && stockChanges.some(c => c.id === oldestNew) ? stockChanges.filter(c => Number(c.id) < Number(oldestNew)) : [];
+    if (!older.length) moreStockChanges = (changes.data || []).length > 200;
+    stockChanges = [...newest, ...older];
     staffNames = {}; (st.data || []).forEach(s => staffNames[s.user_id] = s.name);
     if (requests.error) throw requests.error; if (requestLines.error) throw requestLines.error; if (pendingTotals.error) throw pendingTotals.error;
     dispatchRequests = requests.data || []; dispatchLines = (requestLines.data || []).map(l => ({ ...l, requested_qty: Number(l.requested_qty), approved_qty: l.approved_qty == null ? null : Number(l.approved_qty) }));
@@ -294,6 +302,7 @@
   }
   function resumeApp() {
     if (document.visibilityState === "hidden") return;
+    if (roleLoadFailed && navigator.onLine) { applySession(session); return; }
     if (isLive() && channelStatus !== "joined") subscribe();
     reload(); startPolling();
   }
@@ -312,7 +321,9 @@
       if (!navigator.onLine) { toast(t("ออฟไลน์ รีเฟรชไม่ได้")); return; }
       if (isLive() && channelStatus !== "joined") subscribe(true);
       const before = lastUpdated;
-      await reload();
+      priceRows = null;                                   // prices are otherwise read once per sign-in
+      if (roleLoadFailed) await applySession(session); else await reload();
+      if (!$("viewPrices").hidden) await openPrices();
       toast(lastUpdated && lastUpdated !== before ? t("รีเฟรชข้อมูลแล้ว") : t("รีเฟรชไม่สำเร็จ ลองใหม่"));
     } finally {
       button.classList.remove("busy"); button.removeAttribute("aria-busy");
@@ -327,16 +338,28 @@
   UX.reflowFixedBarsAfterTyping();                        // iPhone: เบิก/รับเข้า bar back at the bottom after the keyboard closes
 
   /* ---------- auth / mode ---------- */
+  let sessionRun = 0, roleLoadFailed = false, appliedUser = null;
+  const ROLE_RETRY_MS = [800, 2000, 4000];
+  // The server can refuse a token issued a moment ago (seen in the logs right after a token refresh), and the
+  // network can drop: ask again before treating the account as one without access.
+  async function loadOwnRole(run) {
+    for (let attempt = 0; ; attempt++) {
+      const [roleResult, profileResult] = await Promise.all([sb.rpc("my_role"), sb.rpc("my_username")]);
+      if (!roleResult.error || run !== sessionRun || attempt >= ROLE_RETRY_MS.length) return [roleResult, profileResult];
+      await new Promise(done => setTimeout(done, ROLE_RETRY_MS[attempt]));
+    }
+  }
   async function applySession(s) {
+    const run = ++sessionRun;
     session = s;
-    currentRole = null;
+    currentRole = null; roleLoadFailed = false;
+    if (appliedUser && appliedUser !== s?.user.id) forgetUser();
+    appliedUser = s?.user.id || null;
     let ownUsername = "";
     if (s) {
-      const [roleResult, profileResult] = await Promise.all([
-        sb.rpc("my_role"),
-        sb.rpc("my_username"),
-      ]);
-      if (!roleResult.error) currentRole = roleResult.data;
+      const [roleResult, profileResult] = await loadOwnRole(run);
+      if (run !== sessionRun) return;
+      if (!roleResult.error) currentRole = roleResult.data; else roleLoadFailed = true;
       if (!profileResult.error) ownUsername = profileResult.data || "";
     }
     if (currentRole === "editor") currentRole = "warehouse";
@@ -372,7 +395,7 @@
       $("tabs").hidden = false; $("alerts").hidden = true;
       document.querySelectorAll("#tabs .tab").forEach(tab => { tab.hidden = tab.id !== "tabCount"; });
     }
-    if (s && !isMember && mode !== "counter") { b.hidden = false; b.textContent = "บัญชีนี้ยังไม่ได้รับสิทธิ์ ติดต่อผู้ก่อตั้ง"; }
+    if (s && !isMember && mode !== "counter") { b.hidden = false; b.textContent = t(roleLoadFailed ? "โหลดสิทธิ์ผู้ใช้ไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วกดปุ่มรีเฟรช ↻" : "บัญชีนี้ยังไม่ได้รับสิทธิ์ ติดต่อผู้ก่อตั้ง"); }
     else b.hidden = true;
     manualController?.refresh();
     if (invitePending && s) {
@@ -384,9 +407,10 @@
     }
     if (mode === "counter") setTab("count");
     else if (!isMember || !canManageStock() && !$("viewAudit").hidden || !canManageUsers() && !$("viewChanges").hidden || !canManageInvoices() && !$("viewInvoices").hidden || !dispatchView.canSeeDeliveryNotes(currentRole) && !$("viewDeliveryNotes").hidden || !priceView.canSeePrices(currentRole) && (!$("viewPrices").hidden || !$("viewValue").hidden) || !SC.canCount(currentRole) && !$("viewCount").hidden) setTab("stock");
-    items = new Map(); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; priceRows = null; priceCategory = ""; itemCosts = []; stockCount = null; stockCountLines = []; stockCountHistory = []; $("countBanner").hidden = true; $("countList").innerHTML = ""; $("valueList").innerHTML = ""; $("valueQuery").value = ""; $("priceList").innerHTML = ""; $("priceChips").innerHTML = ""; $("priceCount").textContent = ""; $("priceQuery").value = ""; dispatchRequests = []; dispatchLines = []; dispatchAdditions = []; pendingByItem = new Map(); moreStockChanges = false; statusFilter = "";
+    items = new Map(); entries = []; deletedEntries = []; stockChanges = []; invoices = []; dashboard = null; priceRows = null; priceCategory = ""; itemCosts = []; stockCount = null; stockCountLines = []; stockCountHistory = []; $("countBanner").hidden = true; $("countList").innerHTML = ""; $("valueList").innerHTML = ""; $("valueQuery").value = ""; $("priceList").innerHTML = ""; $("priceChips").innerHTML = ""; $("priceCount").textContent = ""; $("priceQuery").value = ""; dispatchRequests = []; dispatchLines = []; dispatchAdditions = []; dispatchReturns = []; lineItemChanges = []; prodOrders = []; prodLines = []; customerList = []; customerIndex = new Map(); pendingByItem = new Map(); moreStockChanges = false; statusFilter = "";
     $("list").innerHTML = `<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>`;
     await reload();
+    if (run !== sessionRun) return;
     if (isMember) {
       sb.rpc("set_my_preferred_language", { p_language: window.SWEEO_I18N?.lang || "th" }).then(() => {});
       if (canManageUsers()) refreshLineQuota();
@@ -396,6 +420,14 @@
     startPolling();
   }
 
+  // Signed out or switched account: leave nothing of the previous user on the page.
+  function forgetUser() {
+    clearUndo(); entryDraft = null; staffNames = {}; managedUsers = [];
+    if (deliveryNoteIsOpen()) hideDeliveryNote();
+    document.querySelectorAll("dialog[open]").forEach(d => { if (!["dLogin", "dPw"].includes(d.id)) d.close(); });
+    ["log", "auditList", "changesList", "pendingList", "mineList", "deliveryNoteList", "invoiceWaiting", "invoiceList", "noInvoiceList",
+     "dashboardCards", "dashboardReorder", "dashboardTop", "dashboardOrders", "userList", "iBody", "eLines", "erBody", "deliveryNoteContent"].forEach(id => { $(id).innerHTML = ""; });
+  }
   $("loginBtn").onclick = () => { $("lgMsg").textContent = ""; openDlg($("dLogin")); setTimeout(() => $("lgIdentity").focus(), 50); };
   $("loginForm").addEventListener("submit", async e => {
     e.preventDefault();
@@ -430,7 +462,11 @@
   $("menuBtn").onclick = () => { const p = $("menuPop"); p.hidden = !p.hidden; $("menuBtn").setAttribute("aria-expanded", String(!p.hidden)); fitMenuPop(); };
   window.addEventListener("resize", fitMenuPop);
   document.addEventListener("click", e => { if (!e.target.closest("#userMenu")) { $("menuPop").hidden = true; $("menuBtn").setAttribute("aria-expanded", "false"); } });
-  $("logoutBtn").onclick = async () => { $("menuPop").hidden = true; manualController?.clear(); await sb.auth.signOut(); toast("ออกจากระบบแล้ว"); };
+  $("logoutBtn").onclick = async () => { $("menuPop").hidden = true; 
+    const { error } = await sb.auth.signOut({ scope: "local" }) || {};   // this device only
+    if (error) { toast(t("ออกจากระบบไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่")); return; }
+    manualController?.clear(); toast("ออกจากระบบแล้ว");
+  };
   $("auditMenuBtn").onclick = () => { $("menuPop").hidden = true; if (canManageStock()) setTab("audit"); };
   $("changesMenuBtn").onclick = () => { $("menuPop").hidden = true; if (canManageUsers()) setTab("changes"); };
   $("pwBtn").onclick = () => { $("menuPop").hidden = true; $("pwTitle").textContent = "เปลี่ยนรหัสผ่าน"; $("pw1").value = ""; $("pw2").value = ""; $("pwMsg").textContent = ""; openDlg($("dPw")); };
@@ -527,11 +563,21 @@
     } catch (error) { $("lineSettingsMsg").textContent = error.message; }
     finally { button.disabled = false; }
   };
+  // Links in LINE messages: ?tab=pending&request=… (approve) and ?tab=deliveries&request=… (delivery note).
   function openLineDeepLink() {
-    const params = new URLSearchParams(location.search), requestId = params.get("request");
-    if (params.get("tab") !== "pending" || !requestId || !["admin", "owner", "founder"].includes(currentRole)) return;
-    setTab("pending"); requestAnimationFrame(() => {
-      const card = document.querySelector(`[data-request="${CSS.escape(requestId)}"]`);
+    const params = new URLSearchParams(location.search), requestId = params.get("request"), tab = params.get("tab");
+    if (!["pending", "deliveries"].includes(tab) || !requestId || !dispatchView.canSeeDeliveryNotes(currentRole)) return;
+    params.delete("tab"); params.delete("request");   // follow the link once, not again on every refresh
+    try { history.replaceState(history.state, "", location.pathname + (params.size ? `?${params}` : "") + location.hash); } catch (_) {}
+    const request = dispatchRequests.find(r => r.id === requestId);
+    const waiting = !!request && isWaitingForMe(request);
+    if (!waiting && !request) { toast(t("ไม่พบใบส่งของตามลิงก์นี้")); return; }
+    if (tab === "pending" && !waiting) toast(t("คำขอนี้ดำเนินการไปแล้ว"));
+    if (!(tab === "pending" && waiting)) { $("deliveryNoteQuery").value = ""; $("deliveryNoteStatus").value = ""; }
+    setTab(tab === "pending" && waiting ? "pending" : "deliveryNotes");
+    const list = $(tab === "pending" && waiting ? "pendingList" : "deliveryNoteList");
+    requestAnimationFrame(() => {
+      const card = list.querySelector(`[data-request="${CSS.escape(requestId)}"]`);
       if (card) { card.scrollIntoView({ behavior: "smooth", block: "center" }); card.classList.add("deep-link-highlight"); }
     });
   }
@@ -632,7 +678,7 @@
     button.disabled = true; $("uMsg").textContent = "";
     try {
       const result = await userAdmin("update", { user_id: user.user_id, username, role, is_active });
-      managedUsers = managedUsers.map(u => u.user_id === result.user.user_id ? result.user : u);
+      managedUsers = managedUsers.map(u => u.user_id === result.user.user_id ? { ...u, ...result.user } : u);
       renderUsers();
       toast("บันทึกสิทธิ์แล้ว");
     } catch (error) { $("uMsg").textContent = error.message; button.disabled = false; }
@@ -749,14 +795,15 @@
     if (!arr.length) { $("log").innerHTML = `<div class="state"><h2>ไม่มีรายการในช่วงนี้</h2><p>เปลี่ยนเดือนหรือตัวกรองด้านบน</p></div>`; return; }
     const groups = new Map();
     arr.slice(0, 500).forEach(e => {
-      const key = e.doc_no ? `${e.doc_no}|${e.kind}` : `entry:${e.id}`;
+      // Old sheet rows reuse a document number (or a ditto mark) for other customers and days: those are separate documents.
+      const key = e.doc_no ? [e.doc_no, e.kind, e.date || "", customerKey(e.customer)].join("|") : `entry:${e.id}`;
       if (!groups.has(key)) groups.set(key, []); groups.get(key).push(e);
     });
     $("log").innerHTML = `<div class="log-groups">${[...groups.values()].map(group => {
       const first = group[0], total = group.reduce((sum, e) => sum + e.qty, 0);
       const title = first.doc_no || first.customer || (first.kind === "in" ? "รับเข้า" : "ส่งออก");
       return `<article class="log-card"><div class="log-card-head"><div><b>${esc(title)}</b><small>${first.date ? esc(thDate(first.date)) : "ไม่ระบุวันที่"} · ${esc(customerLabel(first.customer, entryEndCustomer(first)) || "–")} · ${esc(first.dept || "–")}</small></div><div class="log-card-total">${first.kind === "in" ? "+" : "−"}${fmt(total)}<small>${fmt(group.length)} รายการ</small></div></div>${group.map(e => { const it=items.get(e.item_id); return `<button type="button" class="row" data-eid="${esc(e.id)}"><div class="m">${esc(it ? itemName(it) : (e.model || e.code || "(ไม่ทราบรุ่น)"))}</div><div class="q ${e.kind}">${e.kind === "in" ? "+" : "−"}${fmt(e.qty)}</div><div class="s">${esc(recorderLabel(e.created_by,e.source))}</div></button>`; }).join("")}</article>`;
-    }).join("")}</div>`;
+    }).join("")}</div>${arr.length > 500 ? `<p class="count">${esc(t("แสดง 500 รายการแรก เลือกเดือนหรือพิมพ์คำค้นหาเพื่อกรองให้แคบลง"))}</p>` : ""}`;
   }
   $("log").addEventListener("click", e => { const r = e.target.closest(".row"); if (r) openEntry(r.dataset.eid); });
   ["lMonth", "lKind", "lDept"].forEach(id => $(id).addEventListener("change", () => { if (id === "lMonth") $("lMonth").dataset.touched = "1"; renderLog(); }));
@@ -774,7 +821,7 @@
     const cards = [
       { icon: "!", label: "สินค้าที่ควรสั่งผลิต", value: reorder.length, tone: reorder.some(x => x.severity === "red") ? "danger" : "warning", action: "reorder" },
       { icon: "⏳", label: "สั่งแล้ว รอของ", value: prodEval.filter(l => l.open).length, suffix: "รายการ", tone: "neutral", action: "ordered" },
-      { icon: "✓", label: "คำขอรออนุมัติ", value: (Number(dashboard.pending_approval_count) || 0)+dispatchRequests.filter(r=>r.status==="approved"&&needsRevisionReview(r.id)).length, tone: "brand", action: "pending", hidden: !["admin","owner","founder"].includes(currentRole) },
+      { icon: "✓", label: "คำขอรออนุมัติ", value: dispatchRequests.filter(isWaitingForMe).length, tone: "brand", action: "pending", hidden: !["admin","owner","founder"].includes(currentRole) },
       (() => { const waitingInv = unresolvedInvoiceLines(), late = waitingInv.filter(l => invoiceAge(invoiceRequest(l)) > INVOICE_LATE_DAYS).length;
         return { icon: "INV", label: "รายการรอเปิด INV", value: dashboard.invoice_waiting_count == null ? null : waitingInv.length, tone: late ? "warning" : "neutral", note: late ? `เกิน ${INVOICE_LATE_DAYS} วัน ${fmt(late)} รายการ` : "", action: "invoices", hidden: dashboard.invoice_waiting_count == null }; })(),
       { icon: "↗", label: "ส่งออกสัปดาห์นี้", value: fmt(Number(dashboard.weekly_out_qty) || 0), suffix: "ชิ้น", tone: "success" }
@@ -1193,7 +1240,9 @@
   function pendingAdditions(id) { return dispatchAdditions.filter(a => a.request_id === id && a.status === "pending"); }
   function hasPendingRevision(id) { return pendingQtyLines(id).length > 0 || pendingAdditions(id).length > 0; }
   const canReviewAddition = a => a.status === "pending" && canManageStock() && a.requested_by !== session?.user.id;
-  function needsRevisionReview(id) { return pendingQtyLines(id).some(l => canManageStock() && l.qty_change_requested_by !== session?.user.id) || pendingAdditions(id).some(canReviewAddition); }
+  function needsRevisionReview(id) { return dispatchRequests.find(r => r.id === id)?.status === "approved" && (pendingQtyLines(id).some(l => canManageStock() && l.qty_change_requested_by !== session?.user.id) || pendingAdditions(id).some(canReviewAddition)); }
+  // One rule for the tab badge, the dashboard card and the list itself.
+  const isWaitingForMe = r => (r.status === "pending" && canReviewDispatch(r)) || needsRevisionReview(r.id);
   const additionStatusLabel = { pending: "รออนุมัติเพิ่มสินค้า", rejected: "การเพิ่มสินค้าถูกปฏิเสธ", cancelled: "ยกเลิกการเพิ่มสินค้า" };
   function additionRow(a) {
     const who = esc(staffNames[a.requested_by] || "พนักงาน"), when = esc(new Date(a.requested_at).toLocaleString(locale));
@@ -1233,27 +1282,35 @@
     $("dReturn").dataset.requestId = requestId; $("returnMsg").textContent = ""; $("returnNote").value = ""; $("returnDate").value = today();
     $("returnReason").value = lines.some(l => l.return_required) ? "loan" : "customer";
     $("returnSub").textContent = `${request.delivery_note_no || "ใบส่งของ"} · ${customerLabel(request.customer, request.end_customer) || "ไม่ระบุลูกค้า"}`;
-    $("returnLines").innerHTML = lines.map(l => `<label class="return-line"><span>${esc(itemName(items.get(l.item_id)))}<small>ส่งไป ${fmt(l.approved_qty)} · คืนแล้ว ${fmt(returnedQty(l))} · คืนได้อีก ${fmt(returnRemaining(l))}${l.return_required ? " · ต้องคืน" : ""}</small></span><input type="number" inputmode="numeric" min="0" step="1" max="${returnRemaining(l)}" data-return-line="${esc(l.id)}" placeholder="0" aria-label="จำนวนรับคืน"></label>`).join("");
+    renderReturnLines(lines);
     openDlg($("dReturn"));
+  }
+  function renderReturnLines(lines) {
+    $("returnLines").innerHTML = lines.map(l => `<label class="return-line"><span>${esc(lineName(l))}<small>ส่งไป ${fmt(l.approved_qty)} · คืนแล้ว ${fmt(returnedQty(l))} · คืนได้อีก ${fmt(returnRemaining(l))}${l.return_required ? " · ต้องคืน" : ""}</small></span><input type="number" inputmode="numeric" min="0" step="1" max="${returnRemaining(l)}" data-return-line="${esc(l.id)}" placeholder="0" aria-label="จำนวนรับคืน"></label>`).join("");
   }
   $("returnSave").onclick = async () => {
     const inputs = [...$("returnLines").querySelectorAll("[data-return-line]")].filter(i => i.value.trim() !== "");
-    const rows = inputs.map(i => ({ line: dispatchLines.find(l => l.id === i.dataset.returnLine), qty: Number(i.value) }));
+    const rows = inputs.map(i => ({ input: i, line: dispatchLines.find(l => l.id === i.dataset.returnLine), qty: Number(i.value) }));
     if (!rows.length || rows.every(r => r.qty === 0)) { $("returnMsg").textContent = "ใส่จำนวนรับคืนอย่างน้อยหนึ่งรายการ"; return; }
     const bad = rows.find(r => !Number.isInteger(r.qty) || r.qty < 0 || r.qty > returnRemaining(r.line));
-    if (bad) { $("returnMsg").textContent = `${itemName(items.get(bad.line.item_id))}: รับคืนได้ 0–${fmt(returnRemaining(bad.line))} ชิ้น`; return; }
+    if (bad) { $("returnMsg").textContent = `${lineName(bad.line)}: รับคืนได้ 0–${fmt(returnRemaining(bad.line))} ชิ้น`; return; }
     if (!$("returnDate").value || $("returnDate").value > today()) { $("returnMsg").textContent = "ใส่วันที่รับคืน (ไม่เกินวันนี้)"; return; }
     $("returnSave").disabled = true; let saved = 0;
     try {
       for (const r of rows.filter(r => r.qty > 0)) {
         const { error } = await sb.rpc("record_dispatch_return", { p_line_id: r.line.id, p_qty: r.qty, p_reason: $("returnReason").value, p_note: $("returnNote").value.trim(), p_date: $("returnDate").value });
-        if (error) throw new Error(`${itemName(items.get(r.line.item_id))}: ${dbErr(error)}`);
-        saved++;
+        if (error) throw new Error(`${lineName(r.line)}: ${dbErr(error)}`);
+        saved++; r.input.value = "";   // recorded: pressing save again must not record it twice
       }
       $("dReturn").close(); toast(`บันทึกรับคืนแล้ว ${saved} รายการ`); await reload();
     } catch (error) {
       $("returnMsg").textContent = saved ? `บันทึกแล้ว ${saved} รายการ แต่ ${error.message}` : error.message;
-      if (saved) await reload();
+      if (saved) {
+        await reload();
+        const left = new Map([...$("returnLines").querySelectorAll("[data-return-line]")].map(i => [i.dataset.returnLine, i.value]));
+        renderReturnLines(activeRequestLines($("dReturn").dataset.requestId).filter(l => returnRemaining(l) > 0));
+        $("returnLines").querySelectorAll("[data-return-line]").forEach(i => { i.value = left.get(i.dataset.returnLine) || ""; });
+      }
     } finally { $("returnSave").disabled = false; }
   };
   function deliveryNoteCard(request) {
@@ -1263,7 +1320,7 @@
       const detail=pending?`<small class="qty-change-detail">รออนุมัติแก้จำนวน ${fmt(line.approved_qty)} → ${fmt(line.qty_change_requested_qty)} ชิ้น · ${esc(line.qty_change_reason||"")}</small>`:line.qty_change_status==="rejected"?`<small class="void-detail">การแก้จำนวนถูกปฏิเสธ: ${esc(line.qty_change_rejection_reason||"")}</small>`:"";
       const swapBtn=LIC.canChange({role:currentRole,request,line,returned:returnedQty(line),countOpen:!!stockCount})?`<button class="btn sm" type="button" data-item-change="${esc(line.id)}">แก้รหัสสินค้า</button>`:"";
       const controls=line.voided_at?"":canReview?`<span class="line-actions"><button class="btn primary sm" type="button" data-qty-approve="${esc(line.id)}">อนุมัติจำนวนใหม่</button><button class="btn danger sm" type="button" data-qty-reject="${esc(line.id)}">ปฏิเสธ</button></span>`:canManageStock()&&request.status==="approved"&&!pending?`<span class="line-actions"><button class="btn sm" type="button" data-qty-edit="${esc(line.id)}">แก้ไขจำนวน</button>${swapBtn}<button class="btn danger sm" type="button" data-void-line="${esc(line.id)}">ลบรายการนี้</button></span>`:"";
-      return `<div class="line-row ${line.voided_at ? "voided" : pending ? "qty-change-pending" : ""}"><span>${esc(itemName(items.get(line.item_id)))}<small>${fmt(line.approved_qty ?? line.requested_qty)} ชิ้น${request.status === "approved" && !line.voided_at ? ` · ${esc(lineInvoiceLabel(line))}` : ""}</small>${returnDetail(line)}${itemChangeDetail(line)}${detail}${line.voided_at ? `<small class="void-detail">ลบแล้ว: ${esc(line.void_reason)} · ${esc(staffNames[line.voided_by] || "พนักงาน")} · ${esc(new Date(line.voided_at).toLocaleString(locale))}</small>` : ""}</span>${controls}</div>`;
+      return `<div class="line-row ${line.voided_at ? "voided" : pending ? "qty-change-pending" : ""}"><span>${esc(lineName(line))}<small>${fmt(line.approved_qty ?? line.requested_qty)} ชิ้น${request.status === "approved" && !line.voided_at ? ` · ${esc(lineInvoiceLabel(line))}` : ""}</small>${returnDetail(line)}${itemChangeDetail(line)}${detail}${line.voided_at ? `<small class="void-detail">ลบแล้ว: ${esc(line.void_reason)} · ${esc(staffNames[line.voided_by] || "พนักงาน")} · ${esc(new Date(line.voided_at).toLocaleString(locale))}</small>` : ""}</span>${controls}</div>`;
     }).join("");
     const hasPending=hasPendingRevision(request.id);
     const additionRows=request.status==="approved"&&canManageStock()?dispatchAdditions.filter(a=>a.request_id===request.id&&a.status!=="approved").map(additionRow).join(""):"";
@@ -1280,17 +1337,20 @@
     $("deliveryNoteList").innerHTML = rows.length ? `<div class="requests">${rows.map(deliveryNoteCard).join("")}</div>` : '<div class="state"><h2>ไม่พบใบส่งของ</h2></div>';
   }
   function renderDispatchRequests(which) {
-    const rows = which === "pending" ? dispatchRequests.filter(r => (r.status === "pending" && canReviewDispatch(r)) || needsRevisionReview(r.id)) : dispatchRequests.filter(r => r.requester_id === session?.user.id);
+    const rows = which === "pending" ? dispatchRequests.filter(isWaitingForMe) : dispatchRequests.filter(r => r.requester_id === session?.user.id);
     const target = which === "pending" ? $("pendingList") : $("mineList"), count = which === "pending" ? $("pendingCount") : $("mineCount");
     count.textContent = `${fmt(rows.length)} คำขอ`;
+    // The list is redrawn on every reload (each minute, on focus, on live changes): keep the quantities already typed.
+    const typedQty = new Map([...target.querySelectorAll(".approve-qty")].filter(i => i.value !== i.defaultValue).map(i => [i.dataset.line, i.value]));
     target.innerHTML = rows.length ? `<div class="requests">${rows.map(r => {
       const revisionLines=pendingQtyLines(r.id).filter(l=>l.qty_change_requested_by!==session?.user.id), reviewAdds=pendingAdditions(r.id).filter(canReviewAddition), revisionReview=which==="pending"&&(revisionLines.length>0||reviewAdds.length>0)&&canManageStock();
       const lines = revisionReview?revisionLines:requestLines(r.id); const review = !revisionReview&&which === "pending" && canReviewDispatch(r);
       return `<article class="request-card" data-request="${esc(r.id)}"><div class="request-head"><div><b>${esc(customerLabel(r.customer, r.end_customer) || "ไม่ระบุลูกค้า")}</b><small>${esc(r.delivery_note_no || "ฉบับเดิม")} ${r.doc_no ? `· เลขอ้างอิงเดิม ${esc(r.doc_no)}` : ""} · ${esc(thDate(r.document_date))} · ${esc(staffNames[r.requester_id] || "พนักงาน")}</small></div><span class="tag">${requestInvoiceState(r) || requestStatusLabel[r.status] || r.status}</span></div>
-      <div class="request-lines">${lines.map(l => `<div class="line-row"><span>${esc(itemName(items.get(l.item_id)))} <small>${revisionReview?`ขอแก้ ${fmt(l.approved_qty)} → ${fmt(l.qty_change_requested_qty)} · ${esc(l.qty_change_reason||"")}`:`ขอ ${fmt(l.requested_qty)} · ${esc(purposeLabel[l.purpose] || purposeLabel.sale)} · ${l.return_required ? "คืน" : "ไม่คืน"}${r.status === "approved" ? ` · ${esc(lineInvoiceLabel(l))}` : ""}`}</small></span>${revisionReview?`<span class="line-actions"><button class="btn primary sm" data-qty-approve="${esc(l.id)}">อนุมัติ</button><button class="btn danger sm" data-qty-reject="${esc(l.id)}">ปฏิเสธ</button></span>`:review ? `<input class="approve-qty" data-line="${esc(l.id)}" data-requested="${esc(l.requested_qty)}" type="number" min="1" max="${esc(l.requested_qty)}" step="1" value="${esc(l.requested_qty)}">` : `<b>${fmt(l.approved_qty ?? l.requested_qty)}</b>`}</div>`).join("")}${revisionReview?reviewAdds.map(additionRow).join(""):""}</div>
+      <div class="request-lines">${lines.map(l => `<div class="line-row${l.voided_at ? " voided" : ""}"><span>${esc(lineName(l))} <small>${revisionReview?`ขอแก้ ${fmt(l.approved_qty)} → ${fmt(l.qty_change_requested_qty)} · ${esc(l.qty_change_reason||"")}`:`ขอ ${fmt(l.requested_qty)} · ${esc(purposeLabel[l.purpose] || purposeLabel.sale)} · ${l.return_required ? "คืน" : "ไม่คืน"}${r.status === "approved" && !l.voided_at ? ` · ${esc(lineInvoiceLabel(l))}` : ""}`}</small>${l.voided_at ? `<small class="void-detail">ลบแล้ว: ${esc(l.void_reason)} · ${esc(staffNames[l.voided_by] || "พนักงาน")}</small>` : ""}</span>${revisionReview?`<span class="line-actions"><button class="btn primary sm" data-qty-approve="${esc(l.id)}">อนุมัติ</button><button class="btn danger sm" data-qty-reject="${esc(l.id)}">ปฏิเสธ</button></span>`:review ? `<input class="approve-qty" data-line="${esc(l.id)}" data-requested="${esc(l.requested_qty)}" type="number" min="1" max="${esc(l.requested_qty)}" step="1" value="${esc(l.requested_qty)}">` : `<b>${fmt(l.approved_qty ?? l.requested_qty)}</b>`}</div>`).join("")}${revisionReview?reviewAdds.map(additionRow).join(""):""}</div>
       ${r.note ? `<p class="note">${esc(r.note)}</p>` : ""}${r.rejection_reason ? `<p class="msg">เหตุผล: ${esc(r.rejection_reason)}</p>` : ""}
       <div class="btnrow">${review ? '<button class="btn primary sm" data-request-action="approve">อนุมัติ</button><button class="btn danger sm" data-request-action="reject">ปฏิเสธ</button>' : ""}${which === "mine" && r.status === "pending" ? '<button class="btn sm" data-request-action="edit">แก้ไข</button><button class="btn danger sm" data-request-action="cancel">ยกเลิกคำขอ</button>' : ""}${!revisionReview&&["pending","approved"].includes(r.status)&&!hasPendingRevision(r.id) ? `<button class="btn sm" data-request-action="delivery">${r.status === "approved" ? "พิมพ์ / บันทึก PDF" : "ดูใบส่งของฉบับร่าง"}</button>` : ""}${!revisionReview&&canManageInvoices() && r.status === "approved"&&!hasPendingRevision(r.id) ? '<button class="btn sm" data-request-action="invoice">กำหนด INV</button>' : ""}</div></article>`;
     }).join("")}</div>` : '<div class="state"><h2>ไม่มีคำขอ</h2></div>';
+    if (typedQty.size) target.querySelectorAll(".approve-qty").forEach(i => { if (typedQty.has(i.dataset.line)) i.value = typedQty.get(i.dataset.line); });
   }
 
   function showDispatchSuccess(requestId, message) {
@@ -1300,7 +1360,7 @@
     $("dispatchSuccessMessage").textContent = message;
     openDlg($("dDispatchSuccess"));
   }
-  $("dispatchSuccessPrint").onclick = () => openDeliveryNote($("dDispatchSuccess").dataset.requestId);
+  $("dispatchSuccessPrint").onclick = () => { $("dDispatchSuccess").close(); openDeliveryNote($("dDispatchSuccess").dataset.requestId); };   // an open dialog would cover the note
 
   // ---- ย้อนกลับ: for 5 minutes after recording a receipt, or cutting stock for a delivery note
   //      (own note or an approval), offer an undo. The server re-checks the 5 minutes for delivery notes.
@@ -1336,7 +1396,12 @@
     if (button) button.disabled = true;
     try {
       if (state.kind === "receipt") {
-        for (const id of state.movementIds) { const { error } = await sb.rpc("soft_delete_movement", { p_movement_id: id }); if (error) throw error; }
+        // Drop each one as it is undone, so a retry after a failure continues instead of stopping on it.
+        state.movementIds = state.movementIds.filter(id => !deletedEntries.some(e => e.id === id));
+        while (state.movementIds.length) {
+          const { error } = await sb.rpc("soft_delete_movement", { p_movement_id: state.movementIds[0] }); if (error) { state.count = state.movementIds.length; reload(); throw error; }
+          state.movementIds.shift();
+        }
         clearUndo(); toast(t("ย้อนการรับเข้าแล้ว"));
       } else {
         const { data, error } = await sb.rpc("undo_dispatch_decision", { p_request_id: state.requestId }); if (error) throw error;
@@ -1376,10 +1441,17 @@
       if (approvedNow) { offerUndo({ kind: "dispatch", requestId: id, approval: true }); showDispatchSuccess(id, "อนุมัติคำขอและตัดยอดเรียบร้อยแล้ว"); }
     } catch (error) { toast(dbErr(error)); } finally { button.disabled = false; }
   }
+  // The server refuses to change or remove a line that is on an INV: say so before asking for a quantity or a reason.
+  function blockedByInvoice(line) {
+    if (!line.invoice_id) return false;
+    toast(`${t("รายการนี้อยู่ใน INV")} ${invoiceById(line.invoice_id)?.inv_no || ""} · ${t("ถอดออกจาก INV ในแท็บ INV ก่อน แล้วจึงแก้หรือลบได้")}`, 6000);
+    return true;
+  }
   function openVoidLine(lineId) {
     const line=dispatchLines.find(row=>row.id===lineId),request=line&&dispatchRequests.find(row=>row.id===line.request_id);
     if(!canManageStock() || !line || line.voided_at || request?.status!=="approved")return;
-    $("dVoidLine").dataset.lineId=lineId; $("voidLineSub").textContent=`${request.delivery_note_no || "ใบส่งของ"} · ${itemName(items.get(line.item_id))} · ${fmt(line.approved_qty ?? line.requested_qty)} ชิ้น`;
+    if(blockedByInvoice(line))return;
+    $("dVoidLine").dataset.lineId=lineId; $("voidLineSub").textContent=`${request.delivery_note_no || "ใบส่งของ"} · ${lineName(line)} · ${fmt(line.approved_qty ?? line.requested_qty)} ชิ้น`;
     $("voidLineReason").value=""; $("voidLineMsg").textContent=""; openDlg($("dVoidLine")); setTimeout(()=>$("voidLineReason").focus(),0);
   }
   $("voidLineSave").onclick=async()=>{
@@ -1400,7 +1472,7 @@
     const dlg = $("dItemChange");
     dlg.dataset.lineId = lineId;
     $("itemChangeSub").textContent = `${request.delivery_note_no || "ใบส่งของ"} · ${request.customer || ""} · ${fmt(line.approved_qty)} ชิ้น`;
-    $("itemChangeFrom").textContent = itemName(items.get(line.item_id)) || line.model || line.code;
+    $("itemChangeFrom").textContent = lineName(line);
     $("itemChangeList").innerHTML = LIC.options(items.values(), line.item_id).map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join("");
     $("itemChangeTo").value = ""; $("itemChangeReason").value = ""; $("itemChangeMsg").textContent = "";
     openDlg(dlg); setTimeout(() => $("itemChangeTo").focus(), 0);
@@ -1413,7 +1485,7 @@
     if (!target) { $("itemChangeMsg").textContent = t("เลือกสินค้าจากรายการ (พิมพ์รุ่นหรือรหัสแล้วเลือก)"); return; }
     if (target.id === line.item_id) { $("itemChangeMsg").textContent = t("เลือกสินค้าที่ต่างจากเดิม"); return; }
     if (reason.length < 2) { $("itemChangeMsg").textContent = t("กรุณาระบุเหตุผลอย่างน้อย 2 ตัวอักษร"); return; }
-    const from = itemName(items.get(line.item_id)) || line.model, to = itemName(target);
+    const from = lineName(line), to = itemName(target);
     if (!(await UX.confirmHold(t(`เปลี่ยนสินค้า ${fmt(line.approved_qty)} ชิ้น จาก ${from} เป็น ${to}? ระบบจะคืนยอด ${from} และตัดยอด ${to} แทน (จำนวน วันที่ และ INV เท่าเดิม)`), { confirmLabel: t("เปลี่ยนสินค้า"), cancelLabel: t("ไม่เปลี่ยน"), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") }))) return;
     $("itemChangeSave").disabled = true;
     try {
@@ -1426,11 +1498,12 @@
   async function quantityChangeAction(button){
     const lineId=button.dataset.qtyEdit||button.dataset.qtyApprove||button.dataset.qtyReject,line=dispatchLines.find(row=>row.id===lineId);
     if(!line||!canManageStock())return;
+    if(button.dataset.qtyEdit&&blockedByInvoice(line))return;
     button.disabled=true;
     try{
       if(button.dataset.qtyEdit){
         const raw=prompt(`จำนวนปัจจุบัน ${fmt(line.approved_qty)} ชิ้น\nระบุจำนวนใหม่`,String(line.approved_qty));if(raw===null)return;
-        const qty=Number(raw);if(!Number.isInteger(qty)||qty<1)throw new Error("จำนวนใหม่ต้องเป็นจำนวนเต็มบวก");
+        const qty=Number(raw.replace(/[,\s]/g,""));if(!Number.isInteger(qty)||qty<1)throw new Error("จำนวนใหม่ต้องเป็นจำนวนเต็มบวก");
         const reason=prompt("ระบุเหตุผลที่แก้จำนวน");if(reason===null)return;if(reason.trim().length<2)throw new Error("กรุณาระบุเหตุผลอย่างน้อย 2 ตัวอักษร");
         const{error}=await sb.rpc("request_dispatch_line_qty_change",{p_line_id:lineId,p_new_qty:qty,p_reason:reason.trim()});if(error)throw error;
         toast("ส่งรายการแก้จำนวนไปรออนุมัติแล้ว");
@@ -1492,7 +1565,7 @@
   }
   function revisionClick(e){const add=e.target.closest("[data-add-line]");if(add){openAddLine(add.dataset.addLine);return true;}const ab=e.target.closest("[data-add-approve],[data-add-reject],[data-add-cancel]");if(ab){additionAction(ab);return true;}return false;}
   function dispatchListClick(e){if(revisionClick(e))return;const qty=e.target.closest("[data-qty-edit],[data-qty-approve],[data-qty-reject]");if(qty)return quantityChangeAction(qty);const b=e.target.closest("[data-request-action]");if(b)dispatchAction(b);}
-  $("pendingList").onclick = dispatchListClick; $("mineList").onclick = dispatchListClick;
+  $("pendingList").onclick = e => { if (e.target.closest("button")) document.activeElement?.matches("#pendingList .approve-qty") && document.activeElement.blur(); dispatchListClick(e); }; $("mineList").onclick = dispatchListClick;
   $("deliveryNoteList").onclick = e => { if(revisionClick(e))return; const ret=e.target.closest("[data-return-request]"); if(ret) return openReturn(ret.dataset.returnRequest); const qty=e.target.closest("[data-qty-edit],[data-qty-approve],[data-qty-reject]");if(qty)return quantityChangeAction(qty);const swap=e.target.closest("[data-item-change]");if(swap)return openItemChange(swap.dataset.itemChange);const voidButton=e.target.closest("[data-void-line]");if(voidButton)return openVoidLine(voidButton.dataset.voidLine);const b=e.target.closest("[data-request-action]"); if(b) dispatchAction(b); };
   $("deliveryNoteQuery").addEventListener("input", renderDeliveryNotes); $("deliveryNoteStatus").addEventListener("change", renderDeliveryNotes);
 
@@ -1511,19 +1584,19 @@
   function renderInvoices() {
     if (!canManageInvoices()) return;
     const waiting = unresolvedInvoiceLines().sort((a,b) => invoiceAge(invoiceRequest(b)) - invoiceAge(invoiceRequest(a)));
-    $("invoiceWaitingCount").textContent = fmt(waiting.length); $("invoiceBadge").textContent = waiting.length ? fmt(waiting.length) : "";
+    $("invoiceWaitingCount").textContent = fmt(waiting.length);
     const groups = new Map(); waiting.forEach(line => { const r=invoiceRequest(line); if(!groups.has(r.id)) groups.set(r.id,{request:r,lines:[]}); groups.get(r.id).lines.push(line); });
-    $("invoiceWaiting").innerHTML = groups.size ? `<div class="requests">${[...groups.values()].map(g => `<article class="request-card${invoiceAge(g.request) > INVOICE_LATE_DAYS ? " invoice-late" : ""}"><div class="request-head"><div><b>${esc(g.request.delivery_note_no)}</b><small>${esc(g.request.customer || "ไม่ระบุลูกค้า")} · ค้าง ${fmt(invoiceAge(g.request))} วัน</small>${invoiceAge(g.request) > INVOICE_LATE_DAYS ? `<span class="tag warning">เกิน ${INVOICE_LATE_DAYS} วัน</span>` : ""}</div><div class="btnrow"><button class="btn sm" data-print-request="${esc(g.request.id)}">พิมพ์ / บันทึก PDF</button><button class="btn sm" data-new-invoice-request="${esc(g.request.id)}">กำหนด INV</button></div></div><div class="request-lines">${g.lines.map(l=>`<div class="line-row"><span>${esc(itemName(items.get(l.item_id)))}<small>${fmt(l.approved_qty || l.requested_qty)} ชิ้น · ${esc(purposeLabel[l.purpose] || purposeLabel.sale)}</small></span>${l.purpose !== "sale" ? `<button class="btn sm" data-no-invoice="${esc(l.id)}">ไม่ต้องเปิด INV</button>` : '<span class="tag">รอ INV</span>'}</div>`).join("")}</div></article>`).join("")}</div>` : '<div class="state"><h2>ไม่มีรายการรอเปิด INV</h2></div>';
-    $("invoiceList").innerHTML = invoices.length ? `<div class="requests">${invoices.map(inv=>{const lines=dispatchLines.filter(l=>!l.voided_at&&l.invoice_id===inv.id);const requests=[...new Map(lines.map(l=>{const r=invoiceRequest(l);return r?[r.id,r]:null}).filter(Boolean)).values()];const notes=requests.map(r=>r.delivery_note_no).filter(Boolean);return `<article class="request-card invoice-card ${inv.status}"><div class="request-head"><div><b>${esc(inv.inv_no)}</b><small>${esc(thDate(inv.inv_date))} · ${esc(inv.customer || "ไม่ระบุลูกค้า")} · ${fmt(lines.length)} รายการ</small><small>${esc(notes.join(", ") || "ไม่มีรายการที่ผูก")}</small></div><span class="tag">${inv.status === "active" ? "ใช้งาน" : "ยกเลิก"}</span></div><div class="request-lines">${lines.map(l=>`<div class="line-row"><span>${esc(itemName(items.get(l.item_id)))}<small>${esc(invoiceRequest(l)?.delivery_note_no || "–")} · ${fmt(l.approved_qty || l.requested_qty)} ชิ้น</small></span>${inv.status === "active" ? `<button class="btn sm" data-detach-invoice="${esc(l.id)}">ถอด</button>` : ""}</div>`).join("")}</div><div class="btnrow">${requests.map(r=>`<button class="btn sm" data-print-request="${esc(r.id)}">พิมพ์ ${esc(r.delivery_note_no || "ใบส่งของ")}</button>`).join("")}${inv.status === "active" ? `<button class="btn sm" data-edit-invoice="${esc(inv.id)}">แก้ไข / เพิ่มรายการ</button><button class="btn danger sm" data-cancel-invoice="${esc(inv.id)}">ยกเลิก INV</button>` : ""}</div></article>`}).join("")}</div>` : '<div class="state"><h2>ยังไม่มี INV</h2></div>';
+    $("invoiceWaiting").innerHTML = groups.size ? `<div class="requests">${[...groups.values()].map(g => `<article class="request-card${invoiceAge(g.request) > INVOICE_LATE_DAYS ? " invoice-late" : ""}"><div class="request-head"><div><b>${esc(g.request.delivery_note_no)}</b><small>${esc(g.request.customer || "ไม่ระบุลูกค้า")} · ค้าง ${fmt(invoiceAge(g.request))} วัน</small>${invoiceAge(g.request) > INVOICE_LATE_DAYS ? `<span class="tag warning">เกิน ${INVOICE_LATE_DAYS} วัน</span>` : ""}</div><div class="btnrow"><button class="btn sm" data-print-request="${esc(g.request.id)}">พิมพ์ / บันทึก PDF</button><button class="btn sm" data-new-invoice-request="${esc(g.request.id)}">กำหนด INV</button></div></div><div class="request-lines">${g.lines.map(l=>`<div class="line-row"><span>${esc(lineName(l))}<small>${fmt(l.approved_qty || l.requested_qty)} ชิ้น · ${esc(purposeLabel[l.purpose] || purposeLabel.sale)}</small></span>${l.purpose !== "sale" ? `<button class="btn sm" data-no-invoice="${esc(l.id)}">ไม่ต้องเปิด INV</button>` : '<span class="tag">รอ INV</span>'}</div>`).join("")}</div></article>`).join("")}</div>` : '<div class="state"><h2>ไม่มีรายการรอเปิด INV</h2></div>';
+    $("invoiceList").innerHTML = invoices.length ? `<div class="requests">${invoices.map(inv=>{const lines=dispatchLines.filter(l=>!l.voided_at&&l.invoice_id===inv.id);const requests=[...new Map(lines.map(l=>{const r=invoiceRequest(l);return r?[r.id,r]:null}).filter(Boolean)).values()];const notes=requests.map(r=>r.delivery_note_no).filter(Boolean);return `<article class="request-card invoice-card ${inv.status}"><div class="request-head"><div><b>${esc(inv.inv_no)}</b><small>${esc(thDate(inv.inv_date))} · ${esc(inv.customer || "ไม่ระบุลูกค้า")} · ${fmt(lines.length)} รายการ</small><small>${esc(notes.join(", ") || "ไม่มีรายการที่ผูก")}</small></div><span class="tag">${inv.status === "active" ? "ใช้งาน" : "ยกเลิก"}</span></div><div class="request-lines">${lines.map(l=>`<div class="line-row"><span>${esc(lineName(l))}<small>${esc(invoiceRequest(l)?.delivery_note_no || "–")} · ${fmt(l.approved_qty || l.requested_qty)} ชิ้น</small></span>${inv.status === "active" ? `<button class="btn sm" data-detach-invoice="${esc(l.id)}">ถอด</button>` : ""}</div>`).join("")}</div><div class="btnrow">${requests.map(r=>`<button class="btn sm" data-print-request="${esc(r.id)}">พิมพ์ ${esc(r.delivery_note_no || "ใบส่งของ")}</button>`).join("")}${inv.status === "active" ? `<button class="btn sm" data-edit-invoice="${esc(inv.id)}">แก้ไข / เพิ่มรายการ</button><button class="btn danger sm" data-cancel-invoice="${esc(inv.id)}">ยกเลิก INV</button>` : ""}</div></article>`}).join("")}</div>` : '<div class="state"><h2>ยังไม่มี INV</h2></div>';
     const noInvoice = dispatchLines.filter(l => !l.voided_at && l.no_invoice_reason && invoiceRequest(l)?.status === "approved");
-    $("noInvoiceList").innerHTML = noInvoice.length ? `<div class="requests">${noInvoice.map(l=>`<article class="request-card"><div class="request-head"><div><b>${esc(itemName(items.get(l.item_id)))}</b><small>${esc(invoiceRequest(l)?.delivery_note_no || "–")} · ${fmt(l.approved_qty || l.requested_qty)} ชิ้น</small><small>${esc(l.no_invoice_reason)}</small></div><button class="btn sm" data-clear-no-invoice="${esc(l.id)}">เปลี่ยนเป็นรอ INV</button></div></article>`).join("")}</div>` : '<div class="state"><h2>ไม่มีรายการ</h2></div>';
+    $("noInvoiceList").innerHTML = noInvoice.length ? `<div class="requests">${noInvoice.map(l=>`<article class="request-card"><div class="request-head"><div><b>${esc(lineName(l))}</b><small>${esc(invoiceRequest(l)?.delivery_note_no || "–")} · ${fmt(l.approved_qty || l.requested_qty)} ชิ้น</small><small>${esc(l.no_invoice_reason)}</small></div><button class="btn sm" data-clear-no-invoice="${esc(l.id)}">เปลี่ยนเป็นรอ INV</button></div></article>`).join("")}</div>` : '<div class="state"><h2>ไม่มีรายการ</h2></div>';
   }
   function renderInvoicePicker() {
     const customer = customerKey($("invCustomer").value), requestOnly = $("dInvoice").dataset.requestId, allCustomers = $("invAllCustomers").checked;
     $("invAllCustomersRow").hidden = !!requestOnly;
     const available = unresolvedInvoiceLines().filter(l => { const r=invoiceRequest(l); return requestOnly ? r.id===requestOnly : (allCustomers || !customer || customerKey(r.customer)===customer); });
     const groups = new Map(); available.forEach(l=>{const r=invoiceRequest(l);if(!groups.has(r.id))groups.set(r.id,{request:r,lines:[]});groups.get(r.id).lines.push(l);});
-    $("invoicePicker").innerHTML = groups.size ? [...groups.values()].map(g=>`<fieldset class="invoice-group"><legend>${esc(g.request.delivery_note_no)} · ${esc(g.request.customer || "ไม่ระบุลูกค้า")}</legend>${g.lines.map(l=>`<label><input type="checkbox" value="${esc(l.id)}" data-customer="${esc(g.request.customer||"")}"> <span>${esc(itemName(items.get(l.item_id)))} · ${fmt(l.approved_qty || l.requested_qty)} ชิ้น</span></label>`).join("")}</fieldset>`).join("") : '<p class="note">ไม่มีรายการที่ยังไม่ผูก INV ของลูกค้านี้</p>';
+    $("invoicePicker").innerHTML = groups.size ? [...groups.values()].map(g=>`<fieldset class="invoice-group"><legend>${esc(g.request.delivery_note_no)} · ${esc(g.request.customer || "ไม่ระบุลูกค้า")}</legend>${g.lines.map(l=>`<label><input type="checkbox" value="${esc(l.id)}" data-customer="${esc(g.request.customer||"")}"> <span>${esc(lineName(l))} · ${fmt(l.approved_qty || l.requested_qty)} ชิ้น</span></label>`).join("")}</fieldset>`).join("") : '<p class="note">ไม่มีรายการที่ยังไม่ผูก INV ของลูกค้านี้</p>';
     updateInvoiceCustomerWarning();
   }
   function updateInvoiceCustomerWarning() {
@@ -1568,7 +1641,7 @@
   $("invNo").addEventListener("input",updateExistingInvoiceNote); $("invAllCustomers").addEventListener("change",renderInvoicePicker);
   $("invCustomer").addEventListener("change",()=>{checkCustomerField("invCustomer","invCust");if($("invoicePicker").querySelector('input:checked'))updateInvoiceCustomerWarning();else renderInvoicePicker();});
   $("invCustomer").addEventListener("input",()=>{if($("invoicePicker").querySelector('input:checked'))updateInvoiceCustomerWarning();else renderInvoicePicker();}); $("invoicePicker").addEventListener("change",updateInvoiceCustomerWarning);
-  $("invSave").onclick=async()=>{if(!canManageInvoices())return;const id=$("dInvoice").dataset.invoiceId,lines=[...$("invoicePicker").querySelectorAll('input:checked')].map(x=>x.value);$("invMsg").textContent="";if(!$("invCustomer").disabled&&!checkCustomerField("invCustomer","invCust",true)){$("invMsg").textContent=newCustomerMessage;return;}$("invSave").disabled=true;try{let error;if(id){({error}=await sb.rpc("update_invoice",{p_invoice_id:id,p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value}));if(!error&&lines.length)({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:id,p_line_ids:lines}));}else{if(!lines.length)throw new Error("เลือกรายการอย่างน้อยหนึ่งรายการ");const existing=existingInvoiceForNumber();if(existing&&existing.status!=="active")throw new Error(`${existing.inv_no} ถูกยกเลิกไปแล้ว ใช้เลขนี้ซ้ำไม่ได้`);if(existing){({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:existing.id,p_line_ids:lines}));if(!error){$("dInvoice").close();toast(`เพิ่มรายการเข้า ${existing.inv_no} แล้ว`);await reload();setTab("invoices");return;}}else{({error}=await sb.rpc("create_invoice",{p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value,p_line_ids:lines}));if(error?.code==="23505"){await reload();updateExistingInvoiceNote();throw new Error("เลข INV นี้เพิ่งถูกบันทึกจากอีกเครื่อง กด \"เพิ่มเข้า INV เดิม\" อีกครั้งเพื่อเพิ่มรายการเข้าไป");}}}if(error)throw error;$("dInvoice").close();toast("บันทึก INV แล้ว");await reload();setTab("invoices");}catch(error){$("invMsg").textContent=dbErr(error);}finally{$("invSave").disabled=false;}};
+  $("invSave").onclick=async()=>{if(!canManageInvoices())return;const id=$("dInvoice").dataset.invoiceId,lines=[...$("invoicePicker").querySelectorAll('input:checked')].map(x=>x.value);$("invMsg").textContent="";if(!$("invCustomer").disabled&&!checkCustomerField("invCustomer","invCust",true)){$("invMsg").textContent=newCustomerMessage;return;}if(!$("invNo").value.trim()||!$("invDate").value){$("invMsg").textContent=t("กรุณาระบุเลขที่และวันที่ INV");return;}$("invSave").disabled=true;try{let error;if(id){({error}=await sb.rpc("update_invoice",{p_invoice_id:id,p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value}));if(!error&&lines.length)({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:id,p_line_ids:lines}));}else{if(!lines.length)throw new Error("เลือกรายการอย่างน้อยหนึ่งรายการ");const existing=existingInvoiceForNumber();if(existing&&existing.status!=="active")throw new Error(`${existing.inv_no} ถูกยกเลิกไปแล้ว ใช้เลขนี้ซ้ำไม่ได้`);if(existing){({error}=await sb.rpc("attach_invoice_lines",{p_invoice_id:existing.id,p_line_ids:lines}));if(!error){$("dInvoice").close();toast(`เพิ่มรายการเข้า ${existing.inv_no} แล้ว`);await reload();setTab("invoices");return;}}else{({error}=await sb.rpc("create_invoice",{p_inv_no:$("invNo").value,p_inv_date:$("invDate").value,p_customer:$("invCustomer").value,p_line_ids:lines}));if(error?.code==="23505"){await reload();updateExistingInvoiceNote();throw new Error("เลข INV นี้เพิ่งถูกบันทึกจากอีกเครื่อง กด \"เพิ่มเข้า INV เดิม\" อีกครั้งเพื่อเพิ่มรายการเข้าไป");}}}if(error)throw error;$("dInvoice").close();toast("บันทึก INV แล้ว");await reload();setTab("invoices");}catch(error){$("invMsg").textContent=dbErr(error);}finally{$("invSave").disabled=false;}};
   $("viewInvoices").addEventListener("click",async e=>{const print=e.target.closest("[data-print-request]"),newBtn=e.target.closest("[data-new-invoice-request]"),edit=e.target.closest("[data-edit-invoice]"),detach=e.target.closest("[data-detach-invoice]"),cancel=e.target.closest("[data-cancel-invoice]"),noInv=e.target.closest("[data-no-invoice]"),clearNoInv=e.target.closest("[data-clear-no-invoice]");if(print)return openDeliveryNote(print.dataset.printRequest);if(newBtn)return openInvoiceForm(null,newBtn.dataset.newInvoiceRequest);if(edit)return openInvoiceForm(edit.dataset.editInvoice);try{if(detach){if(!await UX.confirmHold(t("ถอดรายการนี้ออกจาก INV?"), { confirmLabel: t("ถอดออกจาก INV"), cancelLabel: t("ไม่ถอด"), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") }))return;const{error}=await sb.rpc("detach_invoice_line",{p_line_id:detach.dataset.detachInvoice});if(error)throw error;}else if(cancel){if(!await UX.confirmHold(t("ยกเลิก INV และคืนทุกรายการเป็นรอ INV?"), { confirmLabel: t("ยกเลิก INV"), cancelLabel: t("ไม่ยกเลิก"), hint: t("กดค้างไว้ 1.5 วินาทีเพื่อยืนยัน") }))return;const{error}=await sb.rpc("cancel_invoice",{p_invoice_id:cancel.dataset.cancelInvoice});if(error)throw error;}else if(noInv){const reason=prompt(t("เหตุผลที่ไม่ต้องเปิด INV"));if(reason===null)return;const{error}=await sb.rpc("mark_line_no_invoice",{p_line_id:noInv.dataset.noInvoice,p_reason:reason});if(error)throw error;}else if(clearNoInv){if(!confirm(t("เปลี่ยนรายการนี้กลับเป็นรอ INV?")))return;const{error}=await sb.rpc("clear_line_no_invoice",{p_line_id:clearNoInv.dataset.clearNoInvoice});if(error)throw error;}else return;await reload();renderInvoices();}catch(error){toast(dbErr(error));}});
 
   function renderAudit() {
@@ -1585,12 +1658,13 @@
     if (!canManageUsers()) return;
     $("changesCount").textContent = `แสดง ${fmt(stockChanges.length)} การเปลี่ยนแปลง${moreStockChanges ? "ล่าสุด" : "ทั้งหมด"} (เริ่มเก็บตั้งแต่เปิดใช้ระบบบันทึก)`;
     const labels = { insert: "เพิ่ม", update: "แก้ไข", delete: "ลบ", soft_delete: "ลบรายการ", void_line: "ลบจากคำขอเบิก", undo_decision: "ย้อนการตัดสต๊อก", request_qty_change: "ขอแก้จำนวน", approve_qty_change: "อนุมัติแก้จำนวน", reject_qty_change: "ปฏิเสธแก้จำนวน", request_add_line: "ขอเพิ่มสินค้า", approve_add_line: "อนุมัติเพิ่มสินค้า", reject_add_line: "ปฏิเสธเพิ่มสินค้า", cancel_add_line: "ยกเลิกเพิ่มสินค้า", link: "ผูก", unlink: "ถอด", cancel: "ยกเลิก", no_invoice: "ไม่ต้องเปิด INV", clear_no_invoice: "ยกเลิกสถานะไม่เปิด INV" };
+    const opened = new Set([...$("changesList").querySelectorAll("details[open]")].map(d => d.dataset.change));
     $("changesList").innerHTML = stockChanges.length ? `<div class="log">${stockChanges.map(c => {
       const data = c.after_data || c.before_data || {};
       const title = c.entity === "items" ? "สินค้า" : c.entity === "movements" ? "รายการรับเข้า/ส่งออก" : c.entity === "invoices" ? " INV" : c.entity === "dispatch_lines" ? "รายการคำขอเบิก" : c.entity === "dispatch_line_additions" ? "ในใบส่งของ" : "รายการ INV";
       const model = data.model || data.code || (data.item_id && items.get(data.item_id) ? itemName(items.get(data.item_id)) : "") || c.entity_id;
       const actor = c.actor_id ? (staffNames[c.actor_id] || "บัญชีที่ไม่อยู่ในทีม") : "ระบบ/ผู้ดูแลฐานข้อมูล";
-      return `<details class="row change-row"><summary><b>${esc(labels[c.action] || c.action)}${esc(title)}: ${esc(model)}</b><small>${esc(new Date(c.occurred_at).toLocaleString(locale))} · ${esc(actor)}</small></summary><div class="change-data"><strong>ก่อน</strong><pre>${esc(c.before_data ? JSON.stringify(c.before_data, null, 2) : "–")}</pre><strong>หลัง</strong><pre>${esc(c.after_data ? JSON.stringify(c.after_data, null, 2) : "–")}</pre></div></details>`;
+      return `<details class="row change-row" data-change="${esc(c.id)}"${opened.has(String(c.id)) ? " open" : ""}><summary><b>${esc(labels[c.action] || c.action)}${esc(title)}: ${esc(model)}</b><small>${esc(new Date(c.occurred_at).toLocaleString(locale))} · ${esc(actor)}</small></summary><div class="change-data"><strong>ก่อน</strong><pre>${esc(c.before_data ? JSON.stringify(c.before_data, null, 2) : "–")}</pre><strong>หลัง</strong><pre>${esc(c.after_data ? JSON.stringify(c.after_data, null, 2) : "–")}</pre></div></details>`;
     }).join("")}</div>${moreStockChanges ? '<button class="btn" type="button" id="loadMoreChanges">โหลดรายการเก่าเพิ่ม</button>' : ""}` : '<div class="state"><h2>ยังไม่มีการเปลี่ยนแปลงหลังเปิดใช้ log</h2></div>';
   }
   $("changesList").addEventListener("click", async event => {
@@ -1601,7 +1675,8 @@
       .select("id,occurred_at,actor_id,entity,entity_id,action,before_data,after_data")
       .lt("id", stockChanges[stockChanges.length - 1].id).order("id", { ascending: false }).limit(201);
     if (error) { button.disabled = false; toast("โหลด log เก่าไม่สำเร็จ"); return; }
-    stockChanges.push(...data.slice(0, 200));
+    const have = new Set(stockChanges.map(c => c.id));   // a reload may have finished meanwhile
+    stockChanges.push(...data.slice(0, 200).filter(c => !have.has(c.id)));
     moreStockChanges = data.length > 200;
     renderChangeLog();
   });
@@ -1625,14 +1700,15 @@
     if (!$("viewDashboard").hidden) renderDashboard();
     if (!$("viewValue").hidden) renderStockValue();
     renderCountBanner(); if (!$("viewCount").hidden) renderCountSafe();
-    const pendingCount = dispatchRequests.filter(r => (r.status === "pending" && canReviewDispatch(r)) || needsRevisionReview(r.id)).length;
+    const pendingCount = dispatchRequests.filter(isWaitingForMe).length;
     $("pendingBadge").textContent = pendingCount ? `(${pendingCount})` : "";
     const invoiceWaitingCount = unresolvedInvoiceLines().length;
     $("invoiceBadge").textContent = invoiceWaitingCount ? `(${invoiceWaitingCount})` : "";
     if (!$("viewLog").hidden) renderLog();
     if (!$("viewAudit").hidden) renderAudit();
     if (!$("viewChanges").hidden) renderChangeLog();
-    if (!$("viewPending").hidden) renderDispatchRequests("pending");
+    // While a quantity is being typed the list waits for the next reload, so the keyboard stays open.
+    if (!$("viewPending").hidden && !document.activeElement?.matches("#pendingList .approve-qty")) renderDispatchRequests("pending");
     if (!$("viewMine").hidden) renderDispatchRequests("mine");
     if (!$("viewDeliveryNotes").hidden) renderDeliveryNotes();
     if (!$("viewInvoices").hidden) renderInvoices();
@@ -1686,7 +1762,7 @@
     $("dItem").dataset.id = "";
     const linked = e.item_id && items.has(e.item_id), it = linked ? items.get(e.item_id) : null;
     $("iTitle").textContent = it ? itemName(it) : (e.model || e.code || "รายการ"); $("iSub").textContent = e.kind === "in" ? "รายละเอียดรับเข้า" : "รายละเอียดส่งออก";
-    $("iBody").innerHTML = `<dl class="meta"><dt>วันที่</dt><dd>${esc(thDate(e.date))}</dd><dt>รหัส</dt><dd>${esc(e.code || "–")}</dd><dt>${e.kind === "in" ? "รับเข้า" : "ส่งออก"}</dt><dd>${fmt(e.qty)} ชิ้น</dd><dt>ลูกค้า</dt><dd>${esc(e.customer || "–")}</dd><dt>เอกสาร</dt><dd>${esc(e.doc_no || "–")}</dd><dt>แผนก</dt><dd>${esc(e.dept || "–")}</dd></dl>
+    $("iBody").innerHTML = `<dl class="meta"><dt>วันที่</dt><dd>${esc(thDate(e.date))}</dd><dt>รหัส</dt><dd>${esc(e.code || "–")}</dd><dt>${e.kind === "in" ? "รับเข้า" : "ส่งออก"}</dt><dd>${fmt(e.qty)} ชิ้น</dd><dt>ลูกค้า</dt><dd>${esc(e.customer || "–")}</dd><dt>เอกสาร</dt><dd>${esc(e.doc_no || "–")}</dd><dt>แผนก</dt><dd>${esc(e.dept || "–")}</dd>${e.sale ? `<dt>เซลส์</dt><dd>${esc(e.sale)}</dd>` : ""}${e.note ? `<dt>หมายเหตุ</dt><dd>${esc(e.note)}</dd>` : ""}<dt>ผู้บันทึก</dt><dd>${esc(recorderLabel(e.created_by, e.source))}</dd></dl>
       ${linked ? "" : '<p class="note">รายการนี้ไม่ถูกนับเข้าสต็อกของสินค้าใด เพราะรหัสไม่ตรงกับรายการสินค้า</p>'}
       ${canDeleteEntry(e) ? `<div class="btnrow"><button class="btn sm danger" type="button" data-del="${esc(e.id)}">ลบรายการนี้</button></div>` : ""}`;
     openDlg($("dItem"));
@@ -1921,7 +1997,9 @@
   function updateLineInfo(line) {
     const id = line.dataset.item, sel = line.querySelector(".sel");
     if (!id) { sel.innerHTML = ""; return; }
-    const it = items.get(id), c = calc.get(id), q = Number(line.querySelector(".qtyin").value) || 0;
+    const it = items.get(id), c = calc.get(id);
+    if (!it || !c) { sel.innerHTML = ""; return; }   // the item left the active list while the form was open
+    const q = Number(line.querySelector(".qtyin").value) || 0;
     const available = c.bal - (pendingByItem.get(id) || 0);
     let t = `${esc(it.code || "")} คงเหลือ <b>${fmt(c.bal)}</b>${formKind === "out" ? ` · พร้อมเบิก <b>${fmt(available)}</b>` : ""}${line.dataset.cartonQty ? ` · ลังละ <b>${fmt(Number(line.dataset.cartonQty))}</b>` : ""}`;
     if (formKind === "out" && q > 0) t += q > available ? `  <span class="warn">ขอเกินยอดพร้อมเบิก</span>` : `  หลังอนุมัติ <b>${fmt(available - q)}</b>`;
@@ -1947,7 +2025,7 @@
       if (e.key === "ArrowDown") { on = Math.min(hits.length - 1, on + 1); e.preventDefault(); }
       else if (e.key === "ArrowUp") { on = Math.max(0, on - 1); e.preventDefault(); }
       else if (e.key === "Enter" && hits[Math.max(on, 0)]) { pick(line, hits[Math.max(on, 0)]); line.querySelector(".qtyin").focus(); e.preventDefault(); return; }
-      else if (e.key === "Escape") { box.hidden = true; return; }
+      else if (e.key === "Escape") { box.hidden = true; e.preventDefault(); e.stopPropagation(); return; }   // closes the suggestions, not the form
       box.querySelectorAll("button").forEach((b, i) => b.classList.toggle("on", i === on));
     });
     box.addEventListener("mousedown", e => e.preventDefault());
@@ -2011,7 +2089,7 @@
     box.innerHTML = notes.length ? notes.map(r => {
       const lines = activeRequestLines(r.id);
       return `<article class="repeat-note"><div class="repeat-head"><div><b data-no-translate>${esc(r.delivery_note_no || "ฉบับเดิม")}</b><small>${esc(thDate(r.document_date))} · <span data-no-translate>${esc(customerLabel(r.customer, r.end_customer))}</span></small></div><button class="btn primary sm" type="button" data-repeat-use="${esc(r.id)}">ใช้รายการนี้</button></div>
-        <ul>${lines.map(l => `<li><span><span data-no-translate>${esc(itemName(items.get(l.item_id)) || l.model || "")}</span>${items.get(l.item_id)?.active === false ? ' <small class="repeat-off">ปิดใช้งาน</small>' : ""}</span><b>${fmt(l.approved_qty ?? l.requested_qty)}</b></li>`).join("")}</ul></article>`;
+        <ul>${lines.map(l => `<li><span><span data-no-translate>${esc(lineName(l))}</span>${items.get(l.item_id)?.active === false ? ' <small class="repeat-off">ปิดใช้งาน</small>' : ""}</span><b>${fmt(l.approved_qty ?? l.requested_qty)}</b></li>`).join("")}</ul></article>`;
     }).join("") : '<p class="note">ไม่พบใบส่งของของลูกค้านี้</p>';
   }
   function useRepeat(requestId) {
@@ -2024,7 +2102,7 @@
     if (r.end_customer && !$("eEndCust").value) $("eEndCust").value = r.end_customer;
     if (!$("eDept").value) $("eDept").value = r.dept || "";
     if (!$("eSale").value) $("eSale").value = r.sale || "";
-    $("eMore").open = true; $("dRepeat").close();
+    $("eMore").open = true; $("dEntry").dataset.dirty = "1"; $("dRepeat").close();
     toast(`${t("เติมรายการจาก")} ${r.delivery_note_no || ""} ${fmt(rows.length)} ${t("รายการสินค้า")}${skipped.length ? ` · ${t("ข้ามสินค้าที่ปิดใช้งาน")} ${skipped.join(", ")}` : ""}`, skipped.length ? 6000 : 2800);
     const first = $("eLines").querySelector(".qtyin"); if (first) first.focus();
   }
@@ -2045,6 +2123,7 @@
       if (!id) { msg.textContent = "เลือกสินค้าจากรายการที่ค้นหาให้ครบทุกบรรทัด"; return null; }
       if (!Number.isInteger(q) || q < 1) { msg.textContent = "ใส่จำนวนเต็มที่มากกว่า 0 ให้ครบทุกบรรทัด"; return null; }
       const it = items.get(id);
+      if (!it) { msg.textContent = "เลือกสินค้าจากรายการที่ค้นหาให้ครบทุกบรรทัด"; return null; }
       rows.push({ item_id: id, code: it.code || "", model: it.model || "", date, kind: formKind, qty: q,
         purpose: l.querySelector(".purpose")?.value || "sale", return_required: !!l.querySelector(".return-required")?.checked, line_note: l.querySelector(".line-note")?.value.trim() || "",
         customer: $("eCust").value.trim(), doc_no: docNo, dept: $("eDept").value.trim(),
@@ -2056,7 +2135,7 @@
     if (formKind === "out") {
       // The same product may appear twice only with different purposes (e.g. sold + free gift).
       const seen = new Set();
-      for (const r of rows) { const key = r.item_id + "|" + r.purpose; if (seen.has(key)) { msg.textContent = `${itemName(items.get(r.item_id))} ซ้ำในวัตถุประสงค์เดียวกัน ให้รวมจำนวนเป็นบรรทัดเดียว (ถ้าเป็นของแถมให้เปลี่ยนวัตถุประสงค์เป็น "สินค้าแถม")`; return null; } seen.add(key); }
+      for (const r of rows) { const key = r.item_id + "|" + r.purpose; if (seen.has(key)) { msg.textContent = `${lineName(r)} ซ้ำในวัตถุประสงค์เดียวกัน ให้รวมจำนวนเป็นบรรทัดเดียว (ถ้าเป็นของแถมให้เปลี่ยนวัตถุประสงค์เป็น "สินค้าแถม")`; return null; } seen.add(key); }
     }
     return { rows, date, deliveryDate: formKind === "out" ? deliveryDate : date, kind: formKind, requestId: $("dEntry").dataset.requestId || "" };
   }
@@ -2064,15 +2143,19 @@
     entryDraft = collectEntryDraft(); if (!entryDraft) return;
     const waits = entryDraft.kind === "out" && ["warehouse","admin"].includes(currentRole);
     $("erMode").textContent = waits ? "รายการนี้จะส่งไปรออนุมัติ และยังไม่ตัดยอด" : entryDraft.kind === "in" ? "รายการนี้จะเพิ่มยอดสต็อกทันที" : "รายการนี้จะตัดยอดสต็อกทันที";
-    $("erBody").innerHTML = `<div class="review-mode">${esc($("erMode").textContent)}</div><div class="review-lines">${entryDraft.rows.map(r => `<div class="review-line"><span>${esc(itemName(items.get(r.item_id)))}${r.kind === "out" ? `<small>${esc(purposeLabel[r.purpose])} · ${r.return_required ? "คืน" : "ไม่คืน"}${r.line_note ? ` · ${esc(r.line_note)}` : ""}</small>` : ""}</span><b>${fmt(r.qty)} ชิ้น</b></div>`).join("")}</div><dl class="meta"><dt>วันที่</dt><dd>${esc(thDate(entryDraft.date))}</dd>${entryDraft.rows[0].doc_no ? `<dt>${entryDraft.kind === "out" ? "เลขอ้างอิงเดิม" : "เอกสาร"}</dt><dd>${esc(entryDraft.rows[0].doc_no)}</dd>` : ""}<dt>ลูกค้า</dt><dd>${esc($("eCust").value.trim() || "–")}</dd></dl>`;
+    $("erBody").innerHTML = `<div class="review-mode">${esc($("erMode").textContent)}</div><div class="review-lines">${entryDraft.rows.map(r => `<div class="review-line"><span>${esc(lineName(r))}${r.kind === "out" ? `<small>${esc(purposeLabel[r.purpose])} · ${r.return_required ? "คืน" : "ไม่คืน"}${r.line_note ? ` · ${esc(r.line_note)}` : ""}</small>` : ""}</span><b>${fmt(r.qty)} ชิ้น</b></div>`).join("")}</div><dl class="meta"><dt>วันที่</dt><dd>${esc(thDate(entryDraft.date))}</dd>${entryDraft.rows[0].doc_no ? `<dt>${entryDraft.kind === "out" ? "เลขอ้างอิงเดิม" : "เอกสาร"}</dt><dd>${esc(entryDraft.rows[0].doc_no)}</dd>` : ""}<dt>ลูกค้า</dt><dd>${esc($("eCust").value.trim() || "–")}</dd></dl>`;
     $("erMsg").textContent = ""; $("dEntry").close(); openDlg($("dEntryReview"));
   };
-  $("erBack").onclick = () => { $("dEntryReview").close(); openDlg($("dEntry")); };
+  const backToEntryForm = () => { openDlg($("dEntry")); $("dEntry").dataset.dirty = "1"; };
+  $("erBack").onclick = () => { $("dEntryReview").close(); };
+  // Leaving the review without saving (back button, Esc, tap outside) always returns to the filled-in form.
+  $("dEntryReview").addEventListener("close", () => { if (entryDraft && !$("dEntry").open) backToEntryForm(); });
+  $("dEntryReview").addEventListener("cancel", e => { if ($("erConfirm").disabled) e.preventDefault(); });
   // purpose / return_required / line_note belong to dispatch requests only; the movements table has no such columns.
   const movementRow = ({ purpose, return_required, line_note, ...row }) => row;
   $("erConfirm").onclick = async () => {
     if (!entryDraft) return;
-    $("erConfirm").disabled = true;
+    $("erConfirm").disabled = true; $("dEntryReview").dataset.dirty = "1";   // stays open while saving
     let error, savedRequestId = "", endCustomerError = "", savedMovementIds = [];
     if (entryDraft.kind === "out") {
       const args = { p_document_date: entryDraft.date, p_delivery_date: entryDraft.deliveryDate, p_customer: $("eCust").value.trim(), p_doc_no: entryDraft.rows[0]?.doc_no || "", p_dept: $("eDept").value.trim(), p_sale: $("eSale").value.trim(), p_note: $("eNote").value.trim(), p_lines: entryDraft.rows.map(r => ({ item_id: r.item_id, qty: r.qty, purpose: r.purpose, return_required: r.return_required, line_note: r.line_note })) };
@@ -2087,9 +2170,13 @@
         }
       }
     } else { const inserted = await sb.from("movements").insert(entryDraft.rows.map(movementRow)).select("id"); error = inserted.error; savedMovementIds = (inserted.data || []).map(r => r.id); }
-    $("erConfirm").disabled = false;
-    if (error) { $("erMsg").textContent = dbErr(error); return; }
-    const saved = entryDraft; entryDraft = null; $("dEntryReview").close(); toast(saved.kind === "out" && ["warehouse","admin"].includes(currentRole) ? "ส่งคำขอเบิกแล้ว" : `${saved.kind === "out" ? "บันทึกส่งออก" : "บันทึกรับเข้า"}แล้ว ${saved.rows.length} รายการ`); await reload();
+    $("erConfirm").disabled = false; delete $("dEntryReview").dataset.dirty;
+    if (error) {
+      const lost = dbErr(error) === dbErr({ message: "Failed to fetch" });   // the save may have reached the server
+      $("erMsg").textContent = lost ? t(entryDraft?.kind === "in" ? "การเชื่อมต่อหลุดระหว่างบันทึก ตรวจในแท็บประวัติก่อนว่ามีรายการนี้แล้วหรือยัง จึงค่อยกดยืนยันซ้ำ" : "การเชื่อมต่อหลุดระหว่างบันทึก ตรวจในแท็บใบส่งของก่อนว่ามีรายการนี้แล้วหรือยัง จึงค่อยกดยืนยันซ้ำ") : dbErr(error);
+      return;
+    }
+    const saved = entryDraft; entryDraft = null; $("dEntryReview").close(); $("dEntry").close(); toast(saved.kind === "out" && ["warehouse","admin"].includes(currentRole) ? "ส่งคำขอเบิกแล้ว" : `${saved.kind === "out" ? "บันทึกส่งออก" : "บันทึกรับเข้า"}แล้ว ${saved.rows.length} รายการ`); await reload();
     if (endCustomerError) toast(`บันทึกใบเบิกแล้ว แต่บันทึกลูกค้าปลายทางไม่สำเร็จ: ${endCustomerError}`);
     if (saved.kind === "out" && ["owner","founder"].includes(currentRole) && savedRequestId && !saved.requestId) { offerUndo({ kind: "dispatch", requestId: savedRequestId }); showDispatchSuccess(savedRequestId, "เบิกสินค้าและตัดยอดเรียบร้อยแล้ว"); }
     if (saved.kind === "in" && savedMovementIds.length) offerUndo({ kind: "receipt", movementIds: savedMovementIds, count: saved.rows.length });
@@ -2204,7 +2291,7 @@
   $("cSave").onclick = async () => {
     if (!canManageStock()) return;
     const id = $("dCount").dataset.id, c = calc.get(id), v = $("cQty").value, it = items.get(id);
-    if (v === "" || Number(v) < 0 || !Number.isFinite(Number(v))) { $("cMsg").textContent = "ใส่จำนวนที่นับได้ (0 ขึ้นไป)"; return; }
+    if (v === "" || Number(v) < 0 || !Number.isInteger(Number(v))) { $("cMsg").textContent = "ใส่จำนวนที่นับได้เป็นจำนวนเต็ม (0 ขึ้นไป)"; return; }
     const d = Number(v) - c.bal;
     if (d === 0) { $("dCount").close(); toast("ยอดตรงกันแล้ว ไม่ได้สร้างรายการปรับยอด"); return; }
     $("cSave").disabled = true;
@@ -2240,7 +2327,7 @@
     if (!data.code && !data.model && !data.spec) { $("xMsg").textContent = "ใส่รหัส รุ่น หรือสเปกอย่างน้อยหนึ่งช่อง"; return; }
     if (data.code) {
       let dup = null; items.forEach((it, k) => { if (k !== id && it.code && it.code.toUpperCase() === data.code.toUpperCase()) dup = it; });
-      if (dup && !$("xSave").dataset.ok) { $("xMsg").textContent = `รหัสนี้ใช้กับ ${itemName(dup)} แล้ว กดบันทึกอีกครั้งถ้าตั้งใจใช้ซ้ำ`; $("xSave").dataset.ok = "1"; return; }
+      if (dup && $("xSave").dataset.ok !== data.code.toUpperCase()) { $("xMsg").textContent = `รหัสนี้ใช้กับ ${itemName(dup)} แล้ว กดบันทึกอีกครั้งถ้าตั้งใจใช้ซ้ำ`; $("xSave").dataset.ok = data.code.toUpperCase(); return; }
     }
     $("xSave").disabled = true;
     let error;

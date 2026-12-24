@@ -1,5 +1,5 @@
 /* 3D picture of the warehouse. Draws only when something changed. Knows nothing about stock or saving.
- * Building (from the photo of 24 Dec 2026, not measured): concrete panels, navy steel, metal roof with trusses, red ridge beam. */
+ * Building (from photos of 24 Dec 2026, not measured): concrete panels, navy steel, metal roof with trusses, red ridge beam. */
 (function (root) {
   "use strict";
   const C = 1.3, MARGIN = 1.7, EAVE = 6, RIDGE = 9.2, LAYER = .36;
@@ -28,13 +28,25 @@
     const sides = [];
     const side = (hidden, out) => { const g = new T.Group(); g.userData.hidden = hidden; g.userData.out = out; sides.push(g); scene.add(g); return g; };
     // Long walls (north and south, under the eaves) with an open light strip on top.
+    // South wall, west end: roll-up door between the first two columns, then a narrow door, then the electrical panel beside the work desk.
+    const BAY = (2 * HX - .26) / 6, DOORS = [[-HX + .4, -HX + BAY - .1, 4.2], [-HX + BAY + .35, -HX + BAY + 1.45, 2.9]];
     [[-1, c => c.z < -HZ], [1, c => c.z > HZ]].forEach(([s, hidden]) => {
-      const g = side(hidden, [0, s]), m = wallMat(); m.map.repeat.set(7, 2);
-      const wall = new T.Mesh(new T.PlaneGeometry(2 * HX, 5), m); wall.position.set(0, 2.5, s * HZ); wall.rotation.y = s < 0 ? 0 : Math.PI; wall.receiveShadow = true; g.add(wall);
+      const g = side(hidden, [0, s]), m = wallMat(); m.map.repeat.set(.19, .4);
+      const face = new T.Shape([[-HX, 0], [HX, 0], [HX, 5], [-HX, 5]].map(p => new T.Vector2(...p)));
+      if (s > 0) DOORS.forEach(([a, b, h]) => face.holes.push(new T.Path([[-b, .01], [-a, .01], [-a, h], [-b, h]].map(p => new T.Vector2(...p)))));   // the wall is turned round, so x is mirrored
+      const wall = new T.Mesh(new T.ShapeGeometry(face), m); wall.position.set(0, 0, s * HZ); wall.rotation.y = s < 0 ? 0 : Math.PI; wall.receiveShadow = true; g.add(wall);
       const strip = new T.Mesh(new T.PlaneGeometry(2 * HX, 1), new T.MeshBasicMaterial({ color: "#eaf5dc" })); strip.position.set(0, 5.5, s * HZ); strip.rotation.y = wall.rotation.y; g.add(strip);
       for (let i = 0; i <= 6; i++) box(.26, EAVE, .22, navy, -HX + .13 + i * (2 * HX - .26) / 6, EAVE / 2, s * (HZ - .11), g);
-      [1.55, 3.3, 5].forEach(y => box(2 * HX, .14, .14, navy, 0, y, s * (HZ - .08), g));
+      [1.55, 3.3, 5].forEach(y => { const from = s < 0 || y > 4.2 ? -HX : y > 2.9 ? DOORS[1][0] : DOORS[1][1]; box(HX - from, .14, .14, navy, (HX + from) / 2, y, s * (HZ - .08), g); });
+      if (s > 0) {
+        const [a, b, h] = DOORS[0], x = metal.clone(); x.needsUpdate = true; x.rotation = Math.PI / 2; x.repeat.set(1, 1);
+        box(b - a, .9, .06, lambert({ map: x }), (a + b) / 2, h - .45, HZ - .02, g); box(b - a, .42, .42, steel, (a + b) / 2, h + .2, HZ - .28, g);
+        DOORS.forEach(([l, n, top]) => [l, n].forEach(px => box(.1, top, .16, navy, px, top / 2, HZ - .06, g)));
+        box(.75, 1.15, .22, white, DOORS[1][1] + .8, 2.1, HZ - .16, g); box(.06, .16, .03, navy, DOORS[1][1] + .62, 2.1, HZ - .285, g);
+      }
     });
+    const yard = new T.Mesh(new T.PlaneGeometry(DOORS[1][1] - DOORS[0][0] + .6, 3.6), new T.MeshBasicMaterial({ map: paint(512, 256, (g, w, h) => { speckle(g, w, h, "#dcd8cd", 40, ["rgba(255,255,255,.12)", "rgba(120,110,90,.06)"]); g.fillStyle = "#F78325"; g.beginPath(); [[210, 40], [165, 110], [193, 110], [193, 215], [227, 215], [227, 110], [255, 110]].forEach(p => g.lineTo(...p)); g.fill(); }) }));
+    yard.rotation.x = -Math.PI / 2; yard.position.set((DOORS[0][0] + DOORS[1][1]) / 2, .005, HZ + 1.8); scene.add(yard);
     // Gable walls (west and east).
     [[-1, c => c.x < -HX], [1, c => c.x > HX]].forEach(([s, hidden]) => {
       const g = side(hidden, [s, 0]), shape = new T.Shape([[-HZ, 0], [HZ, 0], [HZ, EAVE], [0, RIDGE], [-HZ, EAVE]].map(p => new T.Vector2(...p))), m = wallMat(); m.map.repeat.set(.17, .3);
@@ -80,20 +92,32 @@
     });
     const stock = new T.Group(); scene.add(stock);
     const nodes = new Map(); let marked = null, selected = "", edit = false;
-    const topOf = s => s.kind === "room" ? (s.d === 1 ? .8 : 2.7) : .14 + Math.max(1, s.layers || 0) * LAYER;
+    const isDesk = s => s.kind === "room" && s.d === 1 && /desk|table|โต๊ะ|桌/i.test(s.label || "");
+    const pair = (color) => [lambert({ color }), lambert({ color, transparent: true, opacity: .2, depthWrite: false })], deskWood = pair("#b5692f"), dark = pair("#2b2f34"), carton = pair("#c79a68"), blue = pair("#1d4f9c"), grey = pair("#c9cdd0");
+    // Work desk: one wooden table per cell, an office chair, a printer and a few cartons, as in the photos.
+    function desk(g, w, d) {
+      const add = (mats, sx, sy, sz, x, y, z) => { const m = box(sx, sy, sz, mats[0], x, y, z, g); m.userData.part = "prop"; m.userData.mats = mats; m.castShadow = m.receiveShadow = true; return m; };
+      const n = Math.max(1, Math.round(w / C)), tw = w / n;
+      for (let i = 0; i < n; i++) { const cx = -w / 2 + (i + .5) * tw; add(deskWood, tw - .06, .06, d * .72, cx, .75, d * .12); for (const lx of [-1, 1]) for (const lz of [-1, 1]) add(deskWood, .08, .72, .08, cx + lx * (tw / 2 - .1), .36, d * .12 + lz * (d * .36 - .06)); }
+      add(dark, .44, .26, .34, -w / 2 + .32, .91, d * .3);
+      add(carton, .42, .3, .42, w / 2 - .34, .93, d * .26); add(carton, .42, .3, .42, w / 2 - .34, 1.23, d * .26); add(blue, .62, .1, .26, w / 2 - .95, .83, d * .34);
+      const cx = w / 4, cz = -d * .42; add(dark, .46, .08, .44, cx, .46, cz); add(dark, .44, .5, .06, cx, .78, cz - .22); add(dark, .06, .4, .06, cx, .24, cz); add(grey, .5, .04, .07, cx, .05, cz); add(grey, .07, .04, .5, cx, .05, cz);
+    }
+    const topOf = s => isDesk(s) ? .78 : s.kind === "room" ? (s.d === 1 ? .8 : 2.7) : .14 + Math.max(1, s.layers || 0) * LAYER;
     function build(s) {
       const g = new T.Group(), w = s.w * C - .16, d = s.d * C - .16, top = topOf(s), bodyH = s.kind === "room" ? top : top - .14; g.userData.id = s.id;
       g.position.set(X0 + (s.x + s.w / 2) * C, 0, Z0 + (s.y + s.d / 2) * C);
       if (s.kind !== "room") { const base = new T.Mesh(boxGeo(w, .13, d), wood); base.position.y = .065; base.userData.part = "wood"; base.receiveShadow = true; g.add(base); }
-      if (!s.empty) { const body = new T.Mesh(boxGeo(w, bodyH, d), roomMat); body.position.y = top - bodyH / 2; body.userData.part = s.kind === "room" ? "room" : "body"; body.castShadow = body.receiveShadow = true; g.add(body); }
+      if (isDesk(s)) desk(g, w, d);
+      else if (!s.empty) { const body = new T.Mesh(boxGeo(w, bodyH, d), roomMat); body.position.y = top - bodyH / 2; body.userData.part = s.kind === "room" ? "room" : "body"; body.castShadow = body.receiveShadow = true; g.add(body); }
       if (s.kind === "room" && s.d > 1) { box(.9, 1.9, .05, glass, -w / 4, .95, -d / 2 - .02, g); box(w * .4, 1, .05, glass, w / 5, 1.6, -d / 2 - .02, g); }
-      const tag = new T.Mesh(plane(w - .06, d - .06), new T.MeshBasicMaterial({ map: label(s), transparent: true })); tag.rotation.x = -Math.PI / 2; tag.position.y = (s.empty ? .14 : top) + .012; tag.userData.part = "tag"; g.add(tag);
+      const small = isDesk(s) ? .5 : 1, tag = new T.Mesh(plane((w - .06) * small, (d - .06) * small), new T.MeshBasicMaterial({ map: label(s), transparent: true })); tag.rotation.x = -Math.PI / 2; tag.position.y = (s.empty ? .14 : top) + .012; if (small < 1) tag.position.set(-w * .015, top + .012, 0); tag.userData.part = "tag"; g.add(tag);
       stock.add(g); return g;
     }
     const drop = n => { stock.remove(n.group); n.group.children.forEach(m => { if (m.userData.part === "tag") { m.material.map.dispose(); m.material.dispose(); } }); };
     function look() {
       for (const [id, n] of nodes) { const hit = id === selected || !!marked?.has(id), dim = !!marked && !hit, zone = n.slot.kind === "zone";
-        n.group.children.forEach(m => { const p = m.userData.part; if (p === "wood") m.material = dim ? woodDim : wood; else if (p === "room") m.material = dim ? roomDim : roomMat; else if (p === "body") { m.material = sideOf(n.slot.layers || 1, zone, hit ? "hit" : dim ? "dim" : ""); m.castShadow = !dim; } else if (p === "tag") m.material.opacity = dim ? .25 : 1; }); }
+        n.group.children.forEach(m => { const p = m.userData.part; if (p === "wood") m.material = dim ? woodDim : wood; else if (p === "prop") { m.material = m.userData.mats[dim ? 1 : 0]; m.castShadow = !dim; } else if (p === "room") m.material = dim ? roomDim : roomMat; else if (p === "body") { m.material = sideOf(n.slot.layers || 1, zone, hit ? "hit" : dim ? "dim" : ""); m.castShadow = !dim; } else if (p === "tag") m.material.opacity = dim ? .25 : 1; }); }
       renderer.shadowMap.needsUpdate = true; draw();
     }
     function setSlots(list) {

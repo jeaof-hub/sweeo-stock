@@ -4,7 +4,7 @@ const base = process.env.BASE_URL || 'http://127.0.0.1:8765/', chrome = process.
 const it = (id,model,opening,extra={}) => ({id,active:true,code:`599130${1000+ +id}T`,model,spec:'spec '+id,type:'Test',dept:'Retail',opening,sort_order:+id,...extra});
 const items = [it('1','TEST-A',500),it('2','TEST-B',80),it('3','TEST-GONE',0),it('4','TEST-ZONE',12,{loc:'AA'}),it('5','TEST-NOWHERE',7)];
 const id = n => `00000000-0000-4000-8000-00000000000${n}`, sl = (n,x,y,lines,e={}) => ({id:id(n),x,y,w:1,d:1,kind:'pallet',label:'',color:'',lines,updated_at:'2026-01-01T00:00:00+00:00',updated_by:null,...e});
-const slots = [sl(1,4,4,[{item:'1',qty:200}]),sl(2,8,4,[{item:'1',qty:200}]),sl(3,12,4,[{item:'2',qty:80}]),sl(4,16,4,[{item:'3',qty:10}]),sl(5,4,12,[],{kind:'zone',label:'AA'}),sl(6,20,22,[],{kind:'room',label:'Office',w:3,d:4})];
+const slots = [sl(1,4,4,[{item:'1',qty:200}]),sl(2,8,4,[{item:'1',qty:200}]),sl(3,12,4,[{item:'2',qty:80}]),sl(4,16,4,[{item:'3',qty:10}]),sl(5,4,12,[],{kind:'zone',label:'AA'}),sl(6,20,22,[],{kind:'room',label:'Office',w:3,d:4}),sl(7,6,24,[],{kind:'room',label:'Working desk',w:2})];
 const mock = role => `window.rpcLog=[];window.failNext='';window.supabase={createClient(){const T={items:${JSON.stringify(items)},warehouse_slots:${JSON.stringify(slots)}};let n=0;
  function q(d,error=null){const x={then(a,b){return Promise.resolve({data:error?null:JSON.parse(JSON.stringify(d)),error}).then(a,b)}};for(const k of ['select','eq','is','not','order','range','limit','abortSignal','lt'])x[k]=()=>x;return x}
  return {rpc:(m,a)=>{if(m==='save_warehouse_slots'){rpcLog.push(JSON.parse(JSON.stringify(a)));if(failNext){const e={message:failNext};failNext='';return q(null,e)}const rows=a.p_slots.map(s=>{const {seen,...r}=s;return {...r,updated_at:'2026-01-02T00:00:'+String(++n).padStart(2,'0')+'+00:00',updated_by:'u'}});const drop=new Set([...rows,...a.p_delete].map(r=>r.id));T.warehouse_slots=T.warehouse_slots.filter(s=>!drop.has(s.id)).concat(rows);return q(rows)}return q(m==='my_role'?'${role}':m==='dashboard_summary'?{}:[])},
@@ -34,6 +34,7 @@ const src = fs.readFileSync(path.join(__dirname,'../../warehouse.js'),'utf8') + 
   // view only: a tap shows what stands there, nothing can be changed
   await p.click('[data-view=top]'); await tap(4,4); assert.match(await p.textContent('#whPanel'), /E5.*TEST-A.*250/s); assert.equal(await p.locator('[data-wh=move]').count(), 0);
   await tap(4,12); assert.match(await p.textContent('#whPanel'), /AA.*TEST-ZONE.*12/s);
+  await tap(6,24); assert.match(await p.textContent('#whPanel'), /Working desk/, 'the desk can be tapped');
   // search
   await p.fill('#whQuery','TEST-A'); await p.waitForTimeout(400); assert.match(await p.textContent('#whFound'), /500 ชิ้น · E5, I5/); await p.fill('#whQuery','TEST-NOWHERE'); await p.waitForTimeout(400); assert.match(await p.textContent('#whFound'), /ยังไม่มีในผัง/); await p.fill('#whQuery',''); await p.waitForTimeout(400);
   // edit: move, swap, undo
@@ -48,7 +49,7 @@ const src = fs.readFileSync(path.join(__dirname,'../../warehouse.js'),'utf8') + 
   await p.screenshot({path:`${out}/edit-${w}.png`}); await p.fill('[data-wh-qty="1"]','120'); await p.click('#whSave'); await settle(4); assert.deepEqual(await p.evaluate(() => WH.test.slots().filter(s => s.lines.some(l => l.item === '1')).map(s => s.lines[0].qty).sort((a,b) => a-b)), [120,380]);
   // add on an empty cell, then remove and undo
   await tap(10,16); await p.click('[data-wh=add]'); await p.fill('#whAdd','TEST-NOWHERE'); await p.click('[data-wh-add="5"]'); await p.click('#whSave'); await settle(5); assert.equal(await p.isHidden('#whUnplacedBox'), true);
-  await p.click('[data-wh=remove]'); await settle(6); assert.equal(await p.evaluate(() => WH.test.slots().length), 6); await p.click('#whUndo'); await settle(7); assert.equal(await p.evaluate(() => WH.test.slots().length), 7);
+  await p.click('[data-wh=remove]'); await settle(6); assert.equal(await p.evaluate(() => WH.test.slots().length), 7); await p.click('#whUndo'); await settle(7); assert.equal(await p.evaluate(() => WH.test.slots().length), 8);
   // someone else changed it first: message, nothing moves
   await p.evaluate(() => { failNext = 'มีคนแก้ผังตรงนี้ก่อนแล้ว กรุณาดูผังล่าสุดแล้วลองใหม่'; }); await tap(12,4); await p.click('[data-wh=move]'); await tap(14,8); await settle(8); assert.deepEqual(await pos(3), [12,4]); assert.match(await p.textContent('body'), /มีคนแก้ผังตรงนี้ก่อนแล้ว/);
   if (!phone) { if (await p.locator('[data-wh=cancel]').count()) await p.click('[data-wh=cancel]'); const a = await at(12,4), z = await p.evaluate(() => WH.test.project(18,10)); await p.mouse.move(a.x,a.y); await p.mouse.down(); await p.mouse.move((a.x+z.x)/2,(a.y+z.y)/2,{steps:4}); await p.mouse.move(z.x,z.y,{steps:4}); await p.mouse.up(); await settle(9); assert.deepEqual(await pos(3), [18,10], 'dragging moves a pallet'); }

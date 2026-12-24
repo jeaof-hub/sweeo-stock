@@ -46,8 +46,8 @@
       })();
       return starting;
     }
-    // Full screen: the plan covers the page (beside the menu on wide screens). It opens that way; "ย่อ" goes back.
-    function setFull(on) { full = on; $("viewWarehouse").classList.toggle("full", on); $("whFull").textContent = t(on ? "ย่อ" : "เต็มจอ"); $("whFull").setAttribute("aria-pressed", String(on)); fitScene(); }
+    // Full screen: the plan covers the page (beside the menu on wide screens). It opens that way; "ออก" goes back to the page with the tabs.
+    function setFull(on) { full = on; $("viewWarehouse").classList.toggle("full", on); $("whFull").textContent = t(on ? "ออก" : "เต็มจอ"); $("whFull").setAttribute("aria-pressed", String(on)); fitScene(); }
     const fitScene = () => { if (!scene) return; scene.inset(full && $("whStage").clientWidth > 900 ? 372 : 0); scene.resize(); };
     function open() { setFull(full); render(); start().then(s => { if (s && visible()) { const first = !s.seen; s.seen = true; fitScene(); if (first) s.view("overview"); paint(); } }); if (!loaded) load(); }
 
@@ -89,7 +89,7 @@
     function render() {
       if (!visible()) return;
       if (edit && !mayEdit()) edit = false;
-      $("whEdit").hidden = !mayEdit(); $("whEdit").textContent = t(edit ? "เสร็จแล้ว" : "แก้ไขผัง"); $("whEdit").classList.toggle("primary", edit); $("whUndo").hidden = !edit || !undo; $("whStage").classList.toggle("editing", edit); $("viewWarehouse").classList.toggle("wh-editing", edit); $("viewWarehouse").classList.toggle("wh-picked", !!selected || !!moving || !!placing || (edit && !!emptyCell)); $("whFull").textContent = t(full ? "ย่อ" : "เต็มจอ"); $("whDrag").textContent = t(dragMoves ? "ลากเพื่อเลื่อน" : "ลากเพื่อหมุน");
+      $("whEdit").hidden = !mayEdit(); $("whEdit").textContent = t(edit ? "เสร็จแล้ว" : "แก้ไขผัง"); $("whEdit").classList.toggle("primary", edit); $("whUndo").hidden = !edit || !undo; $("whStage").classList.toggle("editing", edit); $("viewWarehouse").classList.toggle("wh-editing", edit); $("viewWarehouse").classList.toggle("wh-picked", !!selected || !!moving || !!placing || (edit && !!emptyCell)); $("whFull").textContent = t(full ? "ออก" : "เต็มจอ"); $("whDrag").textContent = t(dragMoves ? "ลากเพื่อเลื่อน" : "ลากเพื่อหมุน");
       const empties = loaded ? pictures().filter(p => p.empty).length : 0, latest = slots.reduce((a, s) => s.updated_at > (a?.updated_at || "") ? s : a, null);
       $("whStat").textContent = failed && !loaded ? failed : !loaded ? t("กำลังโหลดผัง…") : `${fmt(slots.filter(s => s.kind === "pallet").length)} ${t("พาเลท")}${empties ? ` · ${t("ของหมดแล้ว")} ${fmt(empties)}` : ""}${latest?.updated_by ? ` · ${t("แก้ล่าสุด")} ${deps.when(latest.updated_at)} ${deps.staff(latest.updated_by)}` : ""}`;
       panel(); lists(); paint();

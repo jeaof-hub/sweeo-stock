@@ -1,7 +1,7 @@
 /* Traditional Chinese (Taiwan). Interface text only. */
 window.SWEEO_ZH_TW = {
   "เต็มจอ": "全螢幕",
-  "ย่อ": "結束全螢幕",
+  "ออก": "離開",
   "ลากเพื่อหมุน": "拖曳旋轉",
   "ลากเพื่อเลื่อน": "拖曳移動",
   "ซูมเข้า": "放大",

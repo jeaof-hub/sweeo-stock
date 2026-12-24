@@ -722,7 +722,7 @@ dialog[open]:not(.scanner){animation:sheet-in .2s cubic-bezier(.2,.8,.3,1)}
 #viewWarehouse.full .wh-stage{position:absolute;inset:0;height:auto;min-height:0;margin:0;border:0;border-radius:0}
 #viewWarehouse.full .wh-stage.editing{box-shadow:inset 0 0 0 3px var(--brand)}
 #viewWarehouse.full .wh-tools{padding:12px max(12px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
-#viewWarehouse.full .price-head{position:absolute;z-index:2;top:calc(10px + env(safe-area-inset-top,0px));left:12px;right:12px;margin:0;flex-wrap:nowrap;color:#1F252B;pointer-events:none}#viewWarehouse.full .price-head .btnrow{pointer-events:auto}#viewWarehouse.full .price-head>div:first-child{padding:2px 12px;border-radius:10px;background:rgba(255,255,255,.88)}#viewWarehouse.full .price-source{color:#3c454e;margin:0}#viewWarehouse.full .price-head h2{font-size:1.1rem}
+#viewWarehouse.full .price-head{position:absolute;z-index:2;top:calc(10px + env(safe-area-inset-top,0px));left:12px;right:12px;margin:0;flex-wrap:nowrap;color:#1F252B;pointer-events:none}#viewWarehouse.full .price-head .btnrow{pointer-events:auto;flex:none;margin-left:auto}#viewWarehouse.full .price-head>div:first-child{min-width:0;overflow:hidden;padding:2px 12px;border-radius:10px;background:rgba(255,255,255,.88)}#viewWarehouse.full .price-source{color:#3c454e;margin:0}#viewWarehouse.full .price-head h2{font-size:1.1rem}
 #viewWarehouse.full .wh-side{position:absolute;z-index:1;display:flex;flex-direction:column;gap:8px;top:calc(66px + env(safe-area-inset-top,0px));left:12px;width:min(360px,calc(100% - 24px));max-height:calc(100% - 270px);overflow-y:auto;overscroll-behavior:contain;pointer-events:none}
 #viewWarehouse.full{overscroll-behavior:none;touch-action:none}#viewWarehouse.full .wh-side{touch-action:pan-y}html:has(#viewWarehouse.full:not([hidden])){overscroll-behavior:none}
 #viewWarehouse.full .wh-side>*{margin:0;flex:none;pointer-events:auto}
@@ -733,7 +733,7 @@ body:has(#viewWarehouse.full:not([hidden])) .actions{display:none}.toast{z-index
 @media (min-width:1100px){html:has(#tabs:not([hidden])) #viewWarehouse.full{left:244px;z-index:4}}
 @media (max-width:620px){.wh-views{flex-direction:column;align-items:flex-start;gap:4px}.wh-views button{min-height:36px;font-size:.8rem}.wh-pads{gap:6px}
   /* editing on a phone: keep the panel small, so it does not cover the pallets */
-  body:has(#viewWarehouse.full:not([hidden])) .toast{bottom:calc(196px + env(safe-area-inset-bottom,0px))}#viewWarehouse.full.wh-editing #whStat{display:none}#viewWarehouse.full .price-head>div:first-child{white-space:nowrap}
+  body:has(#viewWarehouse.full:not([hidden])) .toast{bottom:calc(196px + env(safe-area-inset-bottom,0px))}#viewWarehouse.full.wh-editing #whStat{display:none}#viewWarehouse.full .price-head h2,#viewWarehouse.full .price-source{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   #viewWarehouse.full.wh-editing.wh-picked .search,#viewWarehouse.full.wh-editing:not(.wh-picked) #whPanel{display:none}
   #viewWarehouse.full #whPanel:has(>.wh-hint){display:flex;align-items:center;gap:10px}#viewWarehouse.full #whPanel>.wh-hint{margin:0;flex:1}#viewWarehouse.full #whPanel>.wh-hint+.btnrow{margin:0}
   #viewWarehouse.full .wh-side{max-height:calc(100% - 250px)}}

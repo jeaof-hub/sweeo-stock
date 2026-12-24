@@ -376,6 +376,7 @@
     $("loginBtn").hidden = !!s; $("visitorManualBtn").hidden = !!s; $("userMenu").hidden = !s;
     $("meEmail").textContent = s ? `${s.user.email}${ownUsername ? ` · @${ownUsername}` : ""}` : "";
     $("roleBadge").textContent = { founder: "ผู้ก่อตั้ง", owner: "เจ้าของ", admin: "แอดมิน", warehouse: "คลังสินค้า", auditor: "ผู้บริหาร", counter: "ผู้ตรวจนับ" }[currentRole] || "ผู้เยี่ยมชม";
+    if (s) $("meEmail").append(Object.assign(document.createElement("div"), { textContent: $("roleBadge").textContent }));   // phones have no room for the badge
     $("roleBadge").classList.toggle("staff", isMember || mode === "counter");
     $("roleBadge").classList.toggle("founder", canManageUsers());
     $("tabs").hidden = !isMember; $("actions").hidden = !canRecord(); $("newItemBtn").hidden = !canManageStock();
@@ -462,7 +463,9 @@
   function fitMenuPop() {
     const p = $("menuPop"), button = $("menuBtn");
     if (p.hidden) return;
-    const available = window.innerHeight - button.getBoundingClientRect().bottom - 8;
+    const box = button.getBoundingClientRect(), up = box.top > window.innerHeight / 2;   // wide screens: the button is at the bottom of the rail
+    p.classList.toggle("up", up);
+    const available = up ? box.top - 16 : window.innerHeight - box.bottom - 8;
     p.style.maxHeight = `${Math.max(160, available)}px`;
   }
   $("menuBtn").onclick = () => { const p = $("menuPop"); p.hidden = !p.hidden; $("menuBtn").setAttribute("aria-expanded", String(!p.hidden)); fitMenuPop(); };
@@ -854,6 +857,8 @@
     $("tabCount").setAttribute("aria-selected", String(which === "count")); $("viewCount").hidden = which !== "count";
     $("viewDashboard").hidden = which !== "dashboard"; $("viewStock").hidden = which !== "stock"; $("viewLog").hidden = which !== "log"; $("viewAudit").hidden = which !== "audit"; $("viewChanges").hidden = which !== "changes"; $("viewPending").hidden = which !== "pending"; $("viewMine").hidden = which !== "mine"; $("viewDeliveryNotes").hidden = which !== "deliveryNotes"; $("viewInvoices").hidden = which !== "invoices";
     $("tabWarehouse").setAttribute("aria-selected", String(which === "warehouse")); $("viewWarehouse").hidden = which !== "warehouse";
+    const strip = $("tabs"), now = strip.querySelector('[aria-selected="true"]');   // phones: keep the open tab in sight
+    if (now && strip.scrollWidth > strip.clientWidth) strip.scrollLeft = now.offsetLeft - strip.offsetLeft - (strip.clientWidth - now.offsetWidth) / 2;
     if (which === "warehouse") WH.open();
     if (which === "dashboard") renderDashboard();
     if (which === "log") renderLog();

@@ -64,7 +64,7 @@ test("Excel and manual libraries are not loaded when the app opens", () => {
   assert.match(head, /fonts\.googleapis\.com[^>]*media="print" onload="this\.media='all'"/, "font CSS does not block the first paint");
   assert.match(app, /SWEEO_LAZY\.load\("xlsx"\)/);
   assert.match(app, /SWEEO_LAZY\.loadAll\("marked", "dompurify"\)/);
-  assert.ok(sw.includes('"./lazy-lib.js?v=1"'));
+  assert.ok(sw.includes('"./lazy-lib.js?v=2"'));
 });
 test("lazy loader adds one script per library and reuses it", async () => {
   const appended = [];

@@ -275,6 +275,7 @@
       .on("postgres_changes", { event: "*", schema: "public", table: "dispatch_returns" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "dispatch_line_item_changes" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "invoices" }, scheduleReload)
+      .on("postgres_changes", { event: "*", schema: "public", table: "warehouse_slots" }, () => WH.load())
       .on("postgres_changes", { event: "*", schema: "public", table: "production_orders" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "production_order_lines" }, scheduleReload)
       .on("postgres_changes", { event: "*", schema: "public", table: "stock_counts" }, scheduleCountLoad)
@@ -326,7 +327,7 @@
       if (isLive() && channelStatus !== "joined") subscribe(true);
       const before = lastUpdated;
       priceRows = null;                                   // prices are otherwise read once per sign-in
-      if (roleLoadFailed) await applySession(session); else await reload();
+      if (roleLoadFailed) await applySession(session); else { await reload(); if (mode === "member") await WH.load(); }
       if (!$("viewPrices").hidden) await openPrices();
       toast(lastUpdated && lastUpdated !== before ? t("รีเฟรชข้อมูลแล้ว") : t("รีเฟรชไม่สำเร็จ ลองใหม่"));
     } finally {
@@ -385,7 +386,7 @@
     $("tabMine").hidden = !["warehouse", "admin"].includes(currentRole);
     $("tabDeliveryNotes").hidden = !dispatchView.canSeeDeliveryNotes(currentRole);
     $("tabInvoices").hidden = !canManageInvoices();
-    $("tabPrices").hidden = !priceView.canSeePrices(currentRole); $("tabValue").hidden = !priceView.canSeePrices(currentRole); $("tabCount").hidden = !SC.canCount(currentRole);
+    $("tabPrices").hidden = !priceView.canSeePrices(currentRole); $("tabValue").hidden = !priceView.canSeePrices(currentRole); $("tabCount").hidden = !SC.canCount(currentRole); $("tabWarehouse").hidden = !isMember;
     $("outBtn").textContent = currentRole === "warehouse" ? "ขอเบิก" : "เบิกสินค้า";
     $("alerts").hidden = !isMember; $("exportBtn").hidden = !canManageStock();
     $("manageUsersBtn").hidden = !canManageUsers();
@@ -416,6 +417,7 @@
     await reload();
     if (run !== sessionRun) return;
     if (isMember) {
+      WH.load();
       sb.rpc("set_my_preferred_language", { p_language: window.SWEEO_I18N?.lang || "th" }).then(() => {});
       if (canManageUsers()) refreshLineQuota();
       openLineDeepLink();
@@ -426,7 +428,7 @@
 
   // Signed out or switched account: leave nothing of the previous user on the page.
   function forgetUser() {
-    clearUndo(); entryDraft = null; staffNames = {}; managedUsers = [];
+    WH.reset(); clearUndo(); entryDraft = null; staffNames = {}; managedUsers = [];
     if (deliveryNoteIsOpen()) hideDeliveryNote();
     document.querySelectorAll("dialog[open]").forEach(d => { if (!["dLogin", "dPw"].includes(d.id)) d.close(); });
     ["log", "auditList", "changesList", "pendingList", "mineList", "deliveryNoteList", "invoiceWaiting", "invoiceList", "noInvoiceList",
@@ -851,6 +853,8 @@
     $("tabValue").setAttribute("aria-selected", String(which === "value")); $("viewValue").hidden = which !== "value";
     $("tabCount").setAttribute("aria-selected", String(which === "count")); $("viewCount").hidden = which !== "count";
     $("viewDashboard").hidden = which !== "dashboard"; $("viewStock").hidden = which !== "stock"; $("viewLog").hidden = which !== "log"; $("viewAudit").hidden = which !== "audit"; $("viewChanges").hidden = which !== "changes"; $("viewPending").hidden = which !== "pending"; $("viewMine").hidden = which !== "mine"; $("viewDeliveryNotes").hidden = which !== "deliveryNotes"; $("viewInvoices").hidden = which !== "invoices";
+    $("tabWarehouse").setAttribute("aria-selected", String(which === "warehouse")); $("viewWarehouse").hidden = which !== "warehouse";
+    if (which === "warehouse") WH.open();
     if (which === "dashboard") renderDashboard();
     if (which === "log") renderLog();
     if (which === "audit") renderAudit();
@@ -870,6 +874,8 @@
   $("tabInvoices").onclick = () => { if (canManageInvoices()) setTab("invoices"); };
   $("tabPrices").onclick = () => { if (priceView.canSeePrices(currentRole)) setTab("prices"); };
   $("tabValue").onclick = () => { if (priceView.canSeePrices(currentRole)) setTab("value"); };
+  $("tabWarehouse").onclick = () => { if (mode === "member") setTab("warehouse"); };
+  const WH = window.SWEEO_WAREHOUSE.mount({ client: () => sb, $, esc, fmt, t, toast, dbErr, openDlg, openItem, fetchAll: build => fetchAllResult(build), items: () => items, balance: id => calc.get(id)?.bal || 0, name: itemName, photo: photoTag, role: () => currentRole, staff: id => staffNames[id] || "", when: at => thDate(String(at).slice(0, 10)) });
   $("tabCount").onclick = () => { if (SC.canCount(currentRole)) setTab("count"); };
 
   /* ---------- stock value at cost (founder/owner only; enforced by RLS) ---------- */
@@ -1703,6 +1709,7 @@
     renderAlerts(); renderList();
     if (!$("viewDashboard").hidden) renderDashboard();
     if (!$("viewValue").hidden) renderStockValue();
+    if (!$("viewWarehouse").hidden) WH.render();
     renderCountBanner(); if (!$("viewCount").hidden) renderCountSafe();
     const pendingCount = dispatchRequests.filter(isWaitingForMe).length;
     $("pendingBadge").textContent = pendingCount ? `(${pendingCount})` : "";
@@ -1736,7 +1743,7 @@
     const cover = avg > 0 ? c.bal / avg : null;
     let h = `${photoTag(it, "in-detail", 220, false)}<div class="flow"><div><small>ยอดยกมา</small><b>${fmt(Number(it.opening))}</b></div><div><small>รับเข้า</small><b>${fmt(c.inQ)}</b></div><div><small>ส่งออก</small><b>${fmt(c.out)}</b></div><div class="bal"><small>คงเหลือ</small><b class="${c.bal < 0 ? "neg" : ""}">${fmt(c.bal)}</b></div></div>
       ${canRecord() || canManageStock() ? `<div class="btnrow">${canDispatch() ? `<button class="btn primary sm" type="button" data-act="out">${["warehouse","admin"].includes(currentRole) ? "ส่งคำขอเบิกรายการนี้" : "เบิกรายการนี้"}</button>` : ""}${canReceive() ? '<button class="btn sm" type="button" data-act="in">รับเข้า</button>' : ""}${canManageStock() ? '<button class="btn sm" type="button" data-act="count">ปรับยอดตามการนับ</button><button class="btn sm" type="button" data-act="edit">แก้ไขข้อมูลสินค้า</button>' : ""}</div>` : ""}
-      <dl class="meta"><dt>รหัสสินค้า</dt><dd>${esc(it.code || "–")}</dd><dt>ประเภท</dt><dd>${esc(it.type)}</dd><dt>แผนก</dt><dd>${esc(it.dept)}</dd><dt>ที่เก็บ</dt><dd>${esc(it.loc || "–")}</dd>
+      <dl class="meta"><dt>รหัสสินค้า</dt><dd>${esc(it.code || "–")}</dd><dt>ประเภท</dt><dd>${esc(it.type)}</dd><dt>แผนก</dt><dd>${esc(it.dept)}</dd><dt>ที่เก็บ</dt><dd>${esc(it.loc || "–")}</dd>${WH.placesText(it) ? `<dt>ตำแหน่งในผังคลัง</dt><dd>${esc(WH.placesText(it))} <button type="button" class="btn sm" data-act="map">ดูในผัง 3D</button></dd>` : ""}
       ${it.avg_month != null ? `<dt>ขายเฉลี่ยต่อเดือน</dt><dd>${fmt(avg)} ชิ้น${demandNote(it)}</dd>` : ""}${rop ? `<dt>จุดสั่งผลิต</dt><dd>${fmt(rop)} ชิ้น${c.status ? " (" + statusLabel[c.status] + ")" : ""}</dd>` : ""}${onOrder.get(id) ? `<dt>สั่งผลิตแล้ว รอของ</dt><dd>${fmt(onOrder.get(id).remaining)} ชิ้น · ${esc(onOrder.get(id).lots.join(", "))} · สั่งเมื่อ ${thDate(onOrder.get(id).since)}</dd>` : ""}
       ${cover !== null ? `<dt>พอขายอีกประมาณ</dt><dd>${fmt(cover)} เดือน</dd>` : ""}${itemCostLine(id, c.bal)}<dt>หมายเหตุ</dt><dd>${esc(it.remark || "–")}</dd></dl><h3>ประวัติรับเข้า/ส่งออก</h3>`;
     if (!hist.length) h += `<p class="note">ยังไม่มีรายการรับเข้าหรือส่งออกของสินค้านี้</p>`;
@@ -1756,6 +1763,7 @@
     const id = $("dItem").dataset.id;
     if (b.dataset.del) return confirmDelete(b.dataset.del);
     const a = b.dataset.act;
+    if (a === "map") { $("dItem").close(); setTab("warehouse"); WH.show(id); return; }
     if ((a === "out" && canDispatch()) || (a === "in" && canReceive())) { $("dItem").close(); openEntryForm(a, id); }
     if (canManageStock() && a === "count") openCount(id);
     if (canManageStock() && a === "edit") openEdit(id);

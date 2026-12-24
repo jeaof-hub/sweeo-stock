@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <noscript><link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
-<link rel="stylesheet" href="style.css?v=photo-3">
+<link rel="stylesheet" href="style.css?v=warehouse-1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script src="config.js"></script>
 </head>
@@ -60,6 +60,7 @@
       <button class="tab" role="tab" id="tabInvoices" aria-selected="false" type="button" hidden>INV <span id="invoiceBadge"></span></button>
       <button class="tab" role="tab" id="tabPrices" aria-selected="false" type="button" hidden>ราคา</button>
       <button class="tab" role="tab" id="tabValue" aria-selected="false" type="button" hidden>มูลค่าสต็อก</button>
+      <button class="tab" role="tab" id="tabWarehouse" aria-selected="false" type="button" hidden>ผังคลัง 3D</button>
       <button class="tab" role="tab" id="tabCount" aria-selected="false" type="button" hidden>นับสต๊อก</button>
       <button class="tab" role="tab" id="tabAudit" aria-selected="false" type="button" hidden>รายการที่ถูกลบ</button>
       <button class="tab" role="tab" id="tabChanges" aria-selected="false" type="button" hidden>บันทึกการเปลี่ยนแปลง</button>
@@ -145,6 +146,18 @@
     <div class="price-chips" id="priceChips" role="group" aria-label="หมวดสินค้า"></div>
     <div class="count"><span id="priceCount"></span></div>
     <div id="priceList" aria-live="polite"></div>
+  </section>
+
+  <section id="viewWarehouse" hidden>
+    <div class="price-head"><div><h2>ผังคลัง 3D</h2><p class="price-source" id="whStat"></p></div><div class="btnrow wh-top"><button class="btn" type="button" id="whUndo" hidden>ย้อนกลับ</button><button class="btn" type="button" id="whEdit" hidden>แก้ไขผัง</button></div></div>
+    <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="whQuery" type="search" placeholder="ค้นหาว่าสินค้าอยู่ตรงไหน" autocomplete="off" aria-label="ค้นหาตำแหน่งสินค้าในคลัง"></div>
+    <div id="whFound" class="wh-list" aria-live="polite"></div>
+    <div class="wh-stage" id="whStage"><canvas id="whCanvas" tabindex="0" role="img" aria-label="ภาพ 3D ของคลังสินค้า ใช้ช่องค้นหาด้านบนเพื่อหาตำแหน่งสินค้า"></canvas><div class="wh-state" id="whState">กำลังโหลดภาพ 3D…</div>
+      <div class="wh-views" id="whViews"><button type="button" data-view="overview">ภาพรวม</button><button type="button" data-view="top">มองจากบน</button><button type="button" data-view="inside">ในคลัง</button></div></div>
+    <div id="whPanel" class="wh-panel" aria-live="polite"></div>
+    <details class="value-missing" id="whUnplacedBox" hidden><summary id="whUnplacedTitle"></summary><div id="whUnplaced" class="wh-list"></div></details>
+    <p class="note">จำนวนบนแต่ละพาเลทคิดจากยอดคงเหลือปัจจุบัน แบ่งตามสัดส่วนที่บันทึกไว้ในผัง เครื่องหมาย ≈ คือค่าประมาณ ขนาดอาคารและความสูงของกองเป็นภาพประกอบ ไม่ใช่ขนาดที่วัดจริง</p>
   </section>
 
   <section id="viewValue" hidden>
@@ -294,6 +307,17 @@
     <h3>ผู้รับแจ้งเตือนคำขอใหม่</h3><div id="lineRecipients" class="line-recipients"></div>
   </div>
   <div class="dlg-foot"><span class="msg" id="lineSettingsMsg"></span><button class="btn primary" id="lineSettingsSave" type="button">บันทึก</button></div>
+</div></dialog>
+
+<dialog id="dWarehouse" aria-labelledby="whTitle"><div class="dlg">
+  <div class="dlg-head"><div><h2 id="whTitle"></h2></div><button class="btn x" type="button" data-close>ยกเลิก</button></div>
+  <div class="dlg-body">
+    <div class="f"><label for="whKind">เป็นอะไร</label><select id="whKind"><option value="pallet">พาเลทสินค้า</option><option value="zone">โซนเก็บของ (รหัสที่เก็บ)</option><option value="room">ห้อง / พื้นที่</option></select></div>
+    <div id="whPalletBox"><h3>สินค้าบนพาเลทนี้</h3><div id="whLines"></div><div class="f"><label for="whAdd">เพิ่มสินค้า</label><input id="whAdd" type="search" placeholder="พิมพ์รุ่นหรือรหัสสินค้า" autocomplete="off"></div><div id="whSugg" class="wh-list"></div></div>
+    <div class="f"><label for="whLabel">ชื่อที่แสดง</label><input id="whLabel" maxlength="60" autocomplete="off"><small class="note" id="whLabelHint"></small></div>
+    <div class="wh-size" id="whSizeBox" hidden><div class="f"><label for="whW">กว้าง (ช่อง)</label><input id="whW" type="number" inputmode="numeric" min="1" max="26"></div><div class="f"><label for="whD">ลึก (ช่อง)</label><input id="whD" type="number" inputmode="numeric" min="1" max="28"></div></div>
+  </div>
+  <div class="dlg-foot"><span class="msg" id="whMsg" role="alert"></span><button class="btn primary" type="button" id="whSave">บันทึก</button></div>
 </div></dialog>
 
 <dialog id="dItem" aria-labelledby="iTitle"><div class="dlg">
@@ -476,12 +500,12 @@
 <datalist id="invoiceCustomerList"></datalist>
 <datalist id="endCustList"></datalist>
 
-<script src="i18n-zh-TW.js?v=photo-3"></script>
-<script src="i18n.js?v=photo-3"></script>
+<script src="i18n-zh-TW.js?v=warehouse-1"></script>
+<script src="i18n.js?v=warehouse-1"></script>
 <script src="pwa.js?v=3"></script>
 <script src="delivery-note.js?v=print-2"></script>
 <script src="delivery-pdf.js?v=1"></script>
-<script src="lazy-lib.js?v=1"></script>
+<script src="lazy-lib.js?v=2"></script>
 <script src="micro-ux.js?v=7"></script>
 <script src="scanner.js?v=phase-5-3"></script>
 <script src="realtime-lifecycle.js?v=1"></script>
@@ -494,8 +518,11 @@
 <script src="production-orders.js?v=1"></script>
 <script src="line-item-change.js?v=1"></script>
 <script src="product-images.js?v=3"></script>
+<script src="warehouse-map.js?v=1"></script>
+<script src="warehouse-3d.js?v=1"></script>
+<script src="warehouse.js?v=1"></script>
 <script src="similar-items.js?v=1"></script>
 <script src="repeat-order.js?v=1"></script>
-<script src="app.js?v=photo-3"></script>
+<script src="app.js?v=warehouse-1"></script>
 </body>
 </html>

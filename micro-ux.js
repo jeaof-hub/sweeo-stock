@@ -188,12 +188,14 @@
     indicator.className = "ptr"; indicator.setAttribute("aria-hidden", "true"); indicator.innerHTML = "<span>↻</span>";
     doc.body.appendChild(indicator);
     let startY = null, startX = 0, pull = 0, busy = false;
-    const blocked = target => busy || root.scrollY > 0 || doc.querySelector("dialog[open], .delivery-note-overlay:not([hidden])") || !scrollableParentAtTop(target);
+    const blocked = target => busy || target.closest?.(".wh-stage, #viewWarehouse.full") ||   // the 3D plan uses the finger itself
+       root.scrollY > 0 || doc.querySelector("dialog[open], .delivery-note-overlay:not([hidden])") || !scrollableParentAtTop(target);
     const show = () => { indicator.style.setProperty("--pull", String(Math.min(1, pull / threshold))); indicator.style.transform = `translate(-50%, ${Math.min(pull, threshold * 1.4) - 48}px)`; indicator.classList.toggle("ready", pull >= threshold); };
     const reset = () => { startY = null; pull = 0; indicator.classList.remove("ready", "visible"); indicator.style.transform = ""; };
     doc.addEventListener("touchstart", e => { if (e.touches.length !== 1 || blocked(e.target)) return; startY = e.touches[0].clientY; startX = e.touches[0].clientX; pull = 0; }, { passive: true });
     doc.addEventListener("touchmove", e => {
       if (startY === null) return;
+      if (e.touches.length !== 1) { reset(); return; }   // a second finger: zooming, not pulling
       const dy = e.touches[0].clientY - startY, dx = Math.abs(e.touches[0].clientX - startX);
       if (dy <= 0 || dx > dy || root.scrollY > 0) { reset(); return; }
       pull = dy * 0.5; indicator.classList.add("visible"); show();

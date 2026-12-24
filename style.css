@@ -574,7 +574,7 @@ html.undo-open .toast{bottom:calc(var(--undo-bottom,84px) + 62px)}
 /* Phone held sideways: the header scrolls away, or it would cover most of the list. */
 @media (max-height:480px){header.top{position:static}}
 /* 3D warehouse plan */
-.wh-stage{position:relative;height:clamp(320px,calc(100vh - 410px),620px);margin-top:12px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#cfd6dc}
+.wh-stage{touch-action:none;position:relative;height:clamp(320px,calc(100vh - 410px),620px);margin-top:12px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#cfd6dc}
 .wh-stage.editing{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
 .wh-stage canvas{display:block;width:100%;height:100%;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .wh-state{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:#292C30;background:#cfd6dc}
@@ -724,6 +724,7 @@ dialog[open]:not(.scanner){animation:sheet-in .2s cubic-bezier(.2,.8,.3,1)}
 #viewWarehouse.full .wh-tools{padding:12px max(12px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px))}
 #viewWarehouse.full .price-head{position:absolute;z-index:2;top:calc(10px + env(safe-area-inset-top,0px));left:12px;right:12px;margin:0;flex-wrap:nowrap;color:#1F252B;pointer-events:none}#viewWarehouse.full .price-head .btnrow{pointer-events:auto}#viewWarehouse.full .price-head>div:first-child{padding:2px 12px;border-radius:10px;background:rgba(255,255,255,.88)}#viewWarehouse.full .price-source{color:#3c454e;margin:0}#viewWarehouse.full .price-head h2{font-size:1.1rem}
 #viewWarehouse.full .wh-side{position:absolute;z-index:1;display:flex;flex-direction:column;gap:8px;top:calc(66px + env(safe-area-inset-top,0px));left:12px;width:min(360px,calc(100% - 24px));max-height:calc(100% - 270px);overflow-y:auto;overscroll-behavior:contain;pointer-events:none}
+#viewWarehouse.full{overscroll-behavior:none;touch-action:none}#viewWarehouse.full .wh-side{touch-action:pan-y}html:has(#viewWarehouse.full:not([hidden])){overscroll-behavior:none}
 #viewWarehouse.full .wh-side>*{margin:0;flex:none;pointer-events:auto}
 #viewWarehouse.full #whPanel,#viewWarehouse.full #whUnplacedBox{background:var(--surface);border-radius:14px;padding:12px}#viewWarehouse.full #whPanel .btnrow{margin:8px 0 0}#viewWarehouse.full #whPanel>.note{margin:0}
 #viewWarehouse.full.wh-picked #whFound,#viewWarehouse.full.wh-picked #whUnplacedBox,#viewWarehouse.full:not(.wh-editing) #whUnplacedBox,#viewWarehouse.full:not(.wh-editing):not(.wh-picked) #whPanel,#viewWarehouse.full>.note{display:none}

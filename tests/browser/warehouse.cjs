@@ -14,6 +14,7 @@ const src = fs.readFileSync(path.join(__dirname,'../../warehouse.js'),'utf8') + 
  const b = await chromium.launch({headless:true, executablePath:chrome, args:['--use-gl=swiftshader','--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
  const start = async (role, w, h, opt={}) => {
   const phone = w < 700, c = await b.newContext({viewport:{width:w,height:h},serviceWorkers:'block',hasTouch:phone,isMobile:phone}), p = await c.newPage(), errors = []; p.on('pageerror', e => errors.push(e.message)); p.setDefaultTimeout(60000);
+  if (opt.installed) await p.addInitScript(() => Object.defineProperty(navigator,'standalone',{value:true}));
   if (opt.noGl) await p.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
   await p.route('https://**', r => r.abort()); await p.route('**/supabase.js', r => r.fulfill({contentType:'application/javascript',body:mock(role)})); await p.route('**/warehouse.js*', r => r.fulfill({contentType:'application/javascript',body:src}));
   await p.goto(base,{waitUntil:'load'}); await p.waitForSelector('#list .item'); await p.click('#tabWarehouse'); await p.waitForFunction(() => /พาเลท/.test(document.getElementById('whStat').textContent));
@@ -73,6 +74,15 @@ const src = fs.readFileSync(path.join(__dirname,'../../warehouse.js'),'utf8') + 
   if (phone) await p.click('#whFull'); await p.click('#tabStock'); await p.click('.item[data-id="2"]'); await p.click('#iBody [data-act=map]'); assert.equal(await p.isVisible('#viewWarehouse'), true); assert.equal(await p.inputValue('#whQuery'), 'TEST-B');
   assert.deepEqual(errors, []); await c.close();
  }
+ // installed app: a finger pulled down on the plan turns the plan and never refreshes the page; the stock page still refreshes
+ { const {c,p,errors} = await start('owner',390,844,{installed:true}); const cdp = await c.newCDPSession(p), touch = (type, ...pts) => cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pts.map(([x,y],id) => ({x,y,id}))});
+  await p.evaluate(() => { window.pulled = 0; new MutationObserver(() => { if (document.querySelector('.ptr').classList.contains('visible')) window.pulled++; }).observe(document.querySelector('.ptr'),{attributes:true}); });
+  const pull = async (x, y) => { await touch('touchStart',[x,y]); for (let i = 1; i <= 10; i++) { await touch('touchMove',[x,y+i*25]); await p.waitForTimeout(16); } await touch('touchEnd'); await p.waitForTimeout(250); };
+  const before = await p.evaluate(() => WH.test.where()); await pull(200,300); assert.notDeepEqual(await p.evaluate(() => WH.test.where()), before, 'the finger turns the plan'); await pull(60,30); await pull(120,90);
+  await touch('touchStart',[150,300],[250,300]); for (let i = 1; i <= 8; i++) await touch('touchMove',[150,300+i*20],[250,300+i*20]); await touch('touchEnd');
+  assert.equal(await p.evaluate(() => pulled), 0, 'full screen: no pull to refresh');
+  await p.click('#whFull'); await p.evaluate(() => scrollTo(0,0)); const s = await p.locator('#whStage').boundingBox(); await pull(200, s.y + 40); assert.equal(await p.evaluate(() => pulled), 0, 'small plan: no pull to refresh');
+  await p.click('#tabStock'); await p.evaluate(() => scrollTo(0,0)); await pull(200,400); assert.ok(await p.evaluate(() => pulled) > 0, 'stock page: pull to refresh still works'); assert.deepEqual(errors, []); await c.close(); }
  for (const role of ['warehouse','auditor']) { const {c,p,errors} = await start(role,390,844); assert.equal(await p.isHidden('#whEdit'), true, role + ' cannot edit'); assert.deepEqual(errors, []); await c.close(); }
  { const {c,p,errors} = await start('owner',390,844,{noGl:true}); await p.waitForFunction(() => /แสดงภาพ 3D ไม่ได้/.test(document.getElementById('whState').textContent)); await p.fill('#whQuery','TEST-B'); await p.waitForTimeout(400); assert.match(await p.textContent('#whFound'), /M5/, 'search works without 3D'); assert.deepEqual(errors, []); await c.close(); }
  await b.close(); console.log('warehouse browser regression: PASS');

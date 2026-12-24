@@ -35,6 +35,22 @@ const src = fs.readFileSync(path.join(__dirname,'../../warehouse.js'),'utf8') + 
   await p.click('[data-view=top]'); await tap(4,4); assert.match(await p.textContent('#whPanel'), /E5.*TEST-A.*250/s); assert.equal(await p.locator('[data-wh=move]').count(), 0);
   await tap(4,12); assert.match(await p.textContent('#whPanel'), /AA.*TEST-ZONE.*12/s);
   await tap(6,24); assert.match(await p.textContent('#whPanel'), /Working desk/, 'the desk can be tapped');
+  // full screen from the start, moving along the three axes, drag to move, back to the page
+  assert.ok(await p.evaluate(() => { const r = document.getElementById('whStage').getBoundingClientRect(), left = innerWidth >= 1100 ? 244 : 0; return Math.abs(r.left - left) < 1 && r.top === 0 && Math.abs(r.right - innerWidth) < 1 && Math.abs(r.bottom - innerHeight) < 1; }), 'the plan fills the screen');
+  const where = () => p.evaluate(() => WH.test.where()), hold = async (d, ms = 350) => { const b = p.locator(`[data-go=${d}]`), q = await b.boundingBox(); await p.mouse.move(q.x + 20, q.y + 20); await p.mouse.down(); await p.waitForTimeout(ms); await p.mouse.up(); await p.waitForTimeout(120); };
+  for (const v of ['overview', 'inside']) {
+   await p.click(`[data-view=${v}]`); await p.waitForTimeout(1500);
+   for (const [d, back] of [['left','right'],['forward','back'],['up','down']]) for (const [k, sign] of [[d, 1],[back, -1]]) {
+    const a = await where(); await hold(k); const b = await where(), dx = b.x - a.x, dz = b.z - a.z, s = Math.sin(a.a), co = Math.cos(a.a);
+    const along = { left: -(dx * co - dz * s), forward: -(dx * s + dz * co), up: b.y - a.y }[d] * sign; assert.ok(along > .2, `${v} ${k}: ${along}`);
+   }
+   const a = await where(); await p.waitForTimeout(300); assert.deepEqual(await where(), a, 'stops when the button is let go');
+  }
+  await hold('forward', 4000); const wall = await where(); assert.ok(Math.abs(wall.x) < 18.6 && Math.abs(wall.z) < 19.9 && wall.y > .5, 'cannot walk out of the building');
+  if (!phone) { const a = await where(); await p.focus('#whCanvas'); await p.keyboard.down('d'); await p.waitForTimeout(250); await p.keyboard.up('d'); const b = await where(); assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > .2, 'keyboard moves'); }
+  await p.click('[data-view=overview]'); await p.waitForTimeout(1500); await p.click('#whDrag'); { const a = await where(), m = [w * .6, h * .45]; await p.mouse.move(...m); await p.mouse.down(); await p.mouse.move(m[0] - 60, m[1] - 30, {steps:5}); await p.mouse.up(); await p.waitForTimeout(200); const b = await where(); assert.equal(b.a, a.a); assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > .5, 'drag moves instead of turning'); } await p.click('#whDrag');
+  await p.click('#whFull'); assert.equal(await p.isVisible('#outBtn'), true); await p.click('#whFull'); assert.equal(await p.isVisible('#outBtn'), false);
+  await p.click('[data-view=top]'); await p.waitForTimeout(900);
   // search
   await p.fill('#whQuery','TEST-A'); await p.waitForTimeout(400); assert.match(await p.textContent('#whFound'), /500 ชิ้น · E5, I5/); await p.fill('#whQuery','TEST-NOWHERE'); await p.waitForTimeout(400); assert.match(await p.textContent('#whFound'), /ยังไม่มีในผัง/); await p.fill('#whQuery',''); await p.waitForTimeout(400);
   // edit: move, swap, undo
@@ -54,7 +70,7 @@ const src = fs.readFileSync(path.join(__dirname,'../../warehouse.js'),'utf8') + 
   await p.evaluate(() => { failNext = 'มีคนแก้ผังตรงนี้ก่อนแล้ว กรุณาดูผังล่าสุดแล้วลองใหม่'; }); await tap(12,4); await p.click('[data-wh=move]'); await tap(14,8); await settle(8); assert.deepEqual(await pos(3), [12,4]); assert.match(await p.textContent('body'), /มีคนแก้ผังตรงนี้ก่อนแล้ว/);
   if (!phone) { if (await p.locator('[data-wh=cancel]').count()) await p.click('[data-wh=cancel]'); const a = await at(12,4), z = await p.evaluate(() => WH.test.project(18,10)); await p.mouse.move(a.x,a.y); await p.mouse.down(); await p.mouse.move((a.x+z.x)/2,(a.y+z.y)/2,{steps:4}); await p.mouse.move(z.x,z.y,{steps:4}); await p.mouse.up(); await settle(9); assert.deepEqual(await pos(3), [18,10], 'dragging moves a pallet'); }
   // from the item page to the plan
-  await p.click('#tabStock'); await p.click('.item[data-id="2"]'); await p.click('#iBody [data-act=map]'); assert.equal(await p.isVisible('#viewWarehouse'), true); assert.equal(await p.inputValue('#whQuery'), 'TEST-B');
+  if (phone) await p.click('#whFull'); await p.click('#tabStock'); await p.click('.item[data-id="2"]'); await p.click('#iBody [data-act=map]'); assert.equal(await p.isVisible('#viewWarehouse'), true); assert.equal(await p.inputValue('#whQuery'), 'TEST-B');
   assert.deepEqual(errors, []); await c.close();
  }
  for (const role of ['warehouse','auditor']) { const {c,p,errors} = await start(role,390,844); assert.equal(await p.isHidden('#whEdit'), true, role + ' cannot edit'); assert.deepEqual(errors, []); await c.close(); }

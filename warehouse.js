@@ -4,7 +4,7 @@
   const MAP = root.SWEEO_WAREHOUSE_MAP;
   function mount(deps) {
     const { client, $, esc, fmt, t, toast, dbErr, openDlg, fetchAll } = deps;
-    let slots = [], loaded = false, failed = "", scene = null, starting = null, edit = false, selected = "", emptyCell = null, moving = "", placing = "", busy = false, undo = null, draft = null, version = 0;
+    let slots = [], loaded = false, failed = "", scene = null, starting = null, edit = false, selected = "", emptyCell = null, moving = "", placing = "", busy = false, undo = null, draft = null, version = 0, full = true, dragMoves = false;
     const byId = id => slots.find(s => s.id === id), item = id => deps.items().get(id), all = () => [...deps.items().values()], bal = id => deps.balance(id);
     const mayEdit = () => MAP.canEdit(deps.role()), visible = () => !$("viewWarehouse").hidden;
     const newId = () => root.crypto?.randomUUID ? root.crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, c => (c ^ root.crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
@@ -46,7 +46,10 @@
       })();
       return starting;
     }
-    function open() { render(); start().then(s => { if (s && visible()) { s.resize(); paint(); } }); if (!loaded) load(); }
+    // Full screen: the plan covers the page (beside the menu on wide screens). It opens that way; "ย่อ" goes back.
+    function setFull(on) { full = on; $("viewWarehouse").classList.toggle("full", on); $("whFull").textContent = t(on ? "ย่อ" : "เต็มจอ"); $("whFull").setAttribute("aria-pressed", String(on)); fitScene(); }
+    const fitScene = () => { if (!scene) return; scene.inset(full && $("whStage").clientWidth > 900 ? 372 : 0); scene.resize(); };
+    function open() { setFull(full); render(); start().then(s => { if (s && visible()) { const first = !s.seen; s.seen = true; fitScene(); if (first) s.view("overview"); paint(); } }); if (!loaded) load(); }
 
     /* ---- text around the picture ---- */
     const matches = q => { const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean); return words.length ? all().filter(it => words.every(w => [it.model, it.spec, it.code, it.type, it.loc].some(v => String(v || "").toLowerCase().includes(w)))) : []; };
@@ -71,7 +74,7 @@
         return;
       }
       if (edit && emptyCell) { box.innerHTML = `<h3>${esc(t("ช่องว่าง"))} ${esc(MAP.cellName(emptyCell.x, emptyCell.y))}</h3><div class="btnrow"><button type="button" class="btn primary" data-wh="add">${esc(t("เพิ่มของตรงนี้"))}</button></div>`; return; }
-      box.innerHTML = `<p class="note">${esc(t(edit ? "แตะพาเลทเพื่อย้ายหรือแก้ไข แตะช่องว่างเพื่อเพิ่มของ" : "แตะพาเลทเพื่อดูสินค้า นิ้วเดียวหมุน สองนิ้วเลื่อนและซูม"))}</p>`;
+      box.innerHTML = `<p class="note">${esc(t(edit ? "แตะพาเลทเพื่อย้ายหรือแก้ไข แตะช่องว่างเพื่อเพิ่มของ" : "แตะพาเลทเพื่อดูสินค้า กดปุ่มลูกศรค้างเพื่อเคลื่อนที่ ลากเพื่อหมุน"))}</p>`;
     }
     function lists() {
       const q = $("whQuery").value.trim();
@@ -86,7 +89,7 @@
     function render() {
       if (!visible()) return;
       if (edit && !mayEdit()) edit = false;
-      $("whEdit").hidden = !mayEdit(); $("whEdit").textContent = t(edit ? "เสร็จแล้ว" : "แก้ไขผัง"); $("whEdit").classList.toggle("primary", edit); $("whUndo").hidden = !edit || !undo; $("whStage").classList.toggle("editing", edit);
+      $("whEdit").hidden = !mayEdit(); $("whEdit").textContent = t(edit ? "เสร็จแล้ว" : "แก้ไขผัง"); $("whEdit").classList.toggle("primary", edit); $("whUndo").hidden = !edit || !undo; $("whStage").classList.toggle("editing", edit); $("viewWarehouse").classList.toggle("wh-editing", edit); $("viewWarehouse").classList.toggle("wh-picked", !!selected || !!moving || !!placing || (edit && !!emptyCell)); $("whFull").textContent = t(full ? "ย่อ" : "เต็มจอ"); $("whDrag").textContent = t(dragMoves ? "ลากเพื่อเลื่อน" : "ลากเพื่อหมุน");
       const empties = loaded ? pictures().filter(p => p.empty).length : 0, latest = slots.reduce((a, s) => s.updated_at > (a?.updated_at || "") ? s : a, null);
       $("whStat").textContent = failed && !loaded ? failed : !loaded ? t("กำลังโหลดผัง…") : `${fmt(slots.filter(s => s.kind === "pallet").length)} ${t("พาเลท")}${empties ? ` · ${t("ของหมดแล้ว")} ${fmt(empties)}` : ""}${latest?.updated_by ? ` · ${t("แก้ล่าสุด")} ${deps.when(latest.updated_at)} ${deps.staff(latest.updated_by)}` : ""}`;
       panel(); lists(); paint();
@@ -158,12 +161,19 @@
 
     /* ---- events ---- */
     $("whViews").onclick = e => { const b = e.target.closest("[data-view]"); if (b) scene?.view(b.dataset.view); };
+    $("whFull").onclick = () => setFull(!full);
+    $("whDrag").onclick = () => { dragMoves = !dragMoves; scene?.dragMode(dragMoves); $("whDrag").setAttribute("aria-pressed", String(dragMoves)); $("whDrag").textContent = t(dragMoves ? "ลากเพื่อเลื่อน" : "ลากเพื่อหมุน"); };
+    const pads = $("whPads"), goOf = e => e.target.closest("[data-go]")?.dataset.go;
+    pads.addEventListener("pointerdown", e => { const d = goOf(e); if (!d || !scene) return; e.preventDefault(); e.target.closest("[data-go]").setPointerCapture?.(e.pointerId); scene.move(d, true); });
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach(k => pads.addEventListener(k, e => { const d = goOf(e); if (d) scene?.move(d, false); }));
+    pads.addEventListener("click", e => { const d = goOf(e); if (d && e.detail === 0) scene?.nudge(d); });   // keyboard and screen readers
+    pads.addEventListener("contextmenu", e => e.preventDefault());
     $("whEdit").onclick = () => { edit = !edit && mayEdit(); moving = placing = ""; emptyCell = null; if (!edit) undo = null; else scene?.view("top"); render(); };
     $("whUndo").onclick = takeBack;
     let typing; $("whQuery").addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { selected = ""; render(); const f = foundSlots(); if (f?.length) scene?.focus(f); }, 200); });
     const openPlaces = id => { const f = MAP.placesOf(slots, item(id)).map(s => s.id); if (!f.length) { toast(t("ยังไม่มีในผัง")); return; } $("whQuery").value = item(id)?.model || item(id)?.spec || ""; selected = f.length === 1 ? f[0] : ""; render(); scene?.mark(f); scene?.focus(f); $("whStage").scrollIntoView({ block: "center", behavior: "smooth" }); };
     $("whFound").onclick = e => { const b = e.target.closest("[data-wh-find]"); if (b) openPlaces(b.dataset.whFind); };
-    $("whUnplaced").onclick = e => { const b = e.target.closest("[data-wh-place]"); if (!b) return; if (!edit) { deps.openItem(b.dataset.whPlace); return; } placing = b.dataset.whPlace; selected = moving = ""; emptyCell = null; render(); $("whStage").scrollIntoView({ block: "center", behavior: "smooth" }); };
+    $("whUnplaced").onclick = e => { const b = e.target.closest("[data-wh-place]"); if (!b) return; if (!edit) { deps.openItem(b.dataset.whPlace); return; } placing = b.dataset.whPlace; $("whUnplacedBox").open = false; selected = moving = ""; emptyCell = null; render(); $("whStage").scrollIntoView({ block: "center", behavior: "smooth" }); };
     $("whPanel").onclick = e => {
       const line = e.target.closest("[data-wh-item]"); if (line) { deps.openItem(line.dataset.whItem); return; }
       const act = e.target.closest("[data-wh]")?.dataset.wh, s = byId(selected); if (!act) return;
@@ -179,7 +189,7 @@
     $("whAdd").addEventListener("input", () => { const hit = matches($("whAdd").value).filter(it => !draft.slot.lines.some(l => l.item === it.id)).sort((a, b) => (bal(b.id) > 0) - (bal(a.id) > 0)).slice(0, 8); $("whSugg").innerHTML = hit.map(it => `<button type="button" class="wh-find" data-wh-add="${esc(it.id)}"><b>${esc(deps.name(it))}</b><span>${fmt(bal(it.id))} ${esc(t("ชิ้น"))} · ${esc(it.dept)} · ${esc(it.code || "–")}</span></button>`).join(""); });
     $("whSugg").onclick = e => { const id = e.target.closest("[data-wh-add]")?.dataset.whAdd; if (!id) return; draft.slot.lines.push({ item: id, qty: null }); $("whAdd").value = ""; $("whSugg").innerHTML = ""; drawDraft(); };
     $("whSave").onclick = saveDraft;
-    return { load, reset, open, render, placesText: it => { const w = MAP.placesOf(slots, it); return w.length ? w.slice(0, 12).map(s => s.kind === "zone" ? `${s.label} (${range(s)})` : range(s)).join(", ") + (w.length > 12 ? ` +${w.length - 12}` : "") : ""; }, show: openPlaces, test: { project: (...a) => scene?.project(...a), slots: () => slots } };
+    return { load, reset, open, render, placesText: it => { const w = MAP.placesOf(slots, it); return w.length ? w.slice(0, 12).map(s => s.kind === "zone" ? `${s.label} (${range(s)})` : range(s)).join(", ") + (w.length > 12 ? ` +${w.length - 12}` : "") : ""; }, show: openPlaces, test: { where: () => scene?.where(), project: (...a) => scene?.project(...a), slots: () => slots } };
   }
   root.SWEEO_WAREHOUSE = { mount };
 })(window);

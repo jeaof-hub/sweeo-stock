@@ -128,23 +128,42 @@
 
     /* ---- camera ---- */
     const eye = { x: 0, y: 0, z: 0, r: 40, a: 0, p: 1 };   // target, distance, heading, tilt from vertical
-    let frame = 0, anim = null;
+    let frame = 0, anim = null, walk = false, dragMoves = false, tick = 0;   // walk: standing inside, turning looks around instead of circling
+    const held = new Set(), offset = () => ({ x: eye.r * Math.sin(eye.p) * Math.sin(eye.a), y: eye.r * Math.cos(eye.p), z: eye.r * Math.sin(eye.p) * Math.cos(eye.a) }), within = (v, m) => Math.min(m, Math.max(-m, v));
     function place() {
-      eye.p = Math.min(1.52, Math.max(.001, eye.p)); eye.r = Math.min(75, Math.max(2.5, eye.r)); eye.x = Math.min(HX, Math.max(-HX, eye.x)); eye.z = Math.min(HZ, Math.max(-HZ, eye.z));
+      if (walk) {
+        eye.p = Math.min(2.1, Math.max(.7, eye.p)); eye.r = 2.5; const o = offset(), z = within(eye.z + o.z, HZ - .7), x = within(eye.x + o.x, HX - .7), y = Math.min(roofY(z) - 1.3, Math.max(.6, eye.y + o.y));
+        eye.x = x - o.x; eye.y = y - o.y; eye.z = z - o.z; camera.position.set(x, y, z); camera.up.set(0, 1, 0); camera.lookAt(eye.x, eye.y, eye.z); return;
+      }
+      eye.y = Math.min(14, Math.max(0, eye.y));
+      eye.p = Math.min(1.52, Math.max(.001, eye.p)); eye.r = Math.min(95, Math.max(2.5, eye.r)); eye.x = Math.min(HX, Math.max(-HX, eye.x)); eye.z = Math.min(HZ, Math.max(-HZ, eye.z));
       camera.position.set(eye.x + eye.r * Math.sin(eye.p) * Math.sin(eye.a), eye.y + eye.r * Math.cos(eye.p), eye.z + eye.r * Math.sin(eye.p) * Math.cos(eye.a)); camera.up.set(0, 1, 0); if (eye.p < .01) camera.up.set(-Math.sin(eye.a), 0, -Math.cos(eye.a)); camera.lookAt(eye.x, eye.y, eye.z);
     }
-    function render() { frame = 0; if (anim) { const k = Math.min(1, (performance.now() - anim.t) / 450), e = 1 - (1 - k) ** 3; for (const f of Object.keys(anim.to)) eye[f] = anim.from[f] + (anim.to[f] - anim.from[f]) * e; if (k < 1) draw(); else anim = null; }
+    function render() { frame = 0; if (anim) { const k = Math.min(1, (performance.now() - anim.t) / 450), e = 1 - (1 - k) ** 3; for (const f of Object.keys(anim.to)) eye[f] = anim.from[f] + (anim.to[f] - anim.from[f]) * e; if (k < 1) draw(); else { walk = !!anim.walk; anim = null; } }
+      if (held.size) { const now = performance.now(), dt = Math.min(.05, tick ? (now - tick) / 1000 : .016); tick = now; held.forEach(d => step(d, dt)); draw(); } else tick = 0;
       place(); const inside = camera.position.y < EAVE - .3; roof.visible = inside && Math.abs(camera.position.x) < HX && Math.abs(camera.position.z) < HZ; const above = camera.position.y > EAVE; sides.forEach(g => { const [ox, oz] = g.userData.out; g.visible = !g.userData.hidden(camera.position) && !(above && (camera.position.x - eye.x) * ox + (camera.position.z - eye.z) * oz > 4); }); /* the near walls would cover the pallets */ renderer.render(scene, camera); }
     function draw() { if (!frame && canvas.clientWidth) frame = requestAnimationFrame(render); }
-    const go = to => { if (root.matchMedia?.("(prefers-reduced-motion: reduce)").matches) Object.assign(eye, to), anim = null; else anim = { t: performance.now(), from: { ...eye }, to }; draw(); };
+    const go = (to, thenWalk = false) => { walk = false; if (root.matchMedia?.("(prefers-reduced-motion: reduce)").matches) Object.assign(eye, to), anim = null, walk = thenWalk; else anim = { t: performance.now(), from: { ...eye }, to, walk: thenWalk }; draw(); };
+    const settle = () => { if (anim) { if (anim.walk) { Object.assign(eye, anim.to); walk = true; } anim = null; } };
+    // Moving along the three axes, seen from where the viewer stands: left/right, forward/back, up/down.
+    function step(dir, dt) {
+      const far = (walk ? 5 : Math.max(4, eye.r * .55)) * dt, s = Math.sin(eye.a), c = Math.cos(eye.a), by = { left: [-c, 0, s], right: [c, 0, -s], forward: [-s, 0, -c], back: [s, 0, c], up: [0, .6, 0], down: [0, -.6, 0] }[dir];
+      if (by) { eye.x += by[0] * far; eye.y += by[1] * far; eye.z += by[2] * far; } else if (dir === "in" || dir === "out") dolly(Math.exp((dir === "in" ? -1.1 : 1.1) * dt)); else if (dir === "turnLeft" || dir === "turnRight") turn((dir === "turnLeft" ? 1 : -1) * 220 * dt * (walk ? 1 : -1), 0);
+    }
+    function dolly(k) { if (!walk) { eye.r *= k; return; } const m = -Math.log(k) * 5; eye.x -= Math.sin(eye.a) * m; eye.z -= Math.cos(eye.a) * m; }
+    function turn(dx, dy) { if (!walk) { eye.a -= dx * .006; eye.p -= dy * .005; return; } const o = offset(); eye.a += dx * .004; eye.p = Math.min(2.1, Math.max(.7, eye.p + dy * .003)); const n = offset(); eye.x += o.x - n.x; eye.y += o.y - n.y; eye.z += o.z - n.z; }
+    const move = (dir, on) => { if (on) { settle(); held.add(dir); } else held.delete(dir); draw(); }, halt = () => held.clear();
+    const nudge = dir => { settle(); step(dir, .25); draw(); };
+    let left = 0;   // pixels on the left covered by the search panel: views are centred in the rest
+    const beside = to => { const m = left / 2 * 2 * to.r * Math.tan(25 * Math.PI / 180) / Math.max(200, canvas.clientHeight), a = to.a ?? eye.a; return { ...to, x: to.x - Math.cos(a) * m, z: to.z + Math.sin(a) * m }; };
     function view(name) {
       const tall = camera.aspect < 1, spread = Math.max(1, 1.05 / camera.aspect);
-      if (name === "top") go({ x: 0, y: 0, z: 0, a: 0, p: .001, r: Math.min(75, 45 * spread) });
-      else if (name === "inside") go({ x: -HX + 10, y: 2.4, z: 3, a: -1.12, p: 1.4, r: 9 });
-      else go({ x: 0, y: 0, z: tall ? 1 : 3, a: -.5, p: .82, r: Math.min(90, 45 * spread) });
+      if (name === "top") go(beside({ x: 0, y: 0, z: 0, a: 0, p: .001, r: Math.min(90, 46 * Math.max(1, .93 * canvas.clientHeight / Math.max(1, canvas.clientWidth - left))) }));
+      else if (name === "inside") go({ x: -HX + 4.24, y: 3.5, z: 5.8, a: -1.12, p: 1.4, r: 2.5 }, true);
+      else go({ x: 0, y: 0, z: tall ? 1 : 3, a: -.5, p: .82, r: Math.min(95, 47 * spread) });
     }
     function focus(ids) { const list = ids.map(id => nodes.get(id)?.slot).filter(Boolean); if (!list.length) return; const xs = list.flatMap(s => [s.x, s.x + s.w]), ys = list.flatMap(s => [s.y, s.y + s.d]), a = Math.min(...xs), b = Math.max(...xs), c = Math.min(...ys), d = Math.max(...ys);
-      go({ x: X0 + (a + b) / 2 * C, y: 0, z: Z0 + (c + d) / 2 * C, r: Math.min(60, Math.max(11, Math.max(b - a, d - c) * C * 1.7) * Math.max(1, .9 / camera.aspect)), p: Math.min(eye.p, .85) }); }
+      go(beside({ x: X0 + (a + b) / 2 * C, y: 0, z: Z0 + (c + d) / 2 * C, r: Math.min(60, Math.max(11, Math.max(b - a, d - c) * C * 1.7) * Math.max(1, .9 / camera.aspect)), p: Math.min(eye.p, .85) })); }
     function resize() { const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); draw(); }
 
     /* ---- touch and mouse: one finger turns, two fingers move and zoom, tap picks, dragging the selected pallet moves it ---- */
@@ -155,10 +174,10 @@
     const fingers = new Map(); let press = null, pinch = null, drag = null;
     const showCursor = (cell, w = 1, d = 1) => { cursor.visible = !!cell; if (cell) { cursor.scale.set(w * C, d * C, 1); cursor.position.set(X0 + (cell.x + w / 2) * C, .03, Z0 + (cell.y + d / 2) * C); } draw(); };
     const measure = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, turn: Math.atan2(b.y - a.y, b.x - a.x) }; };
-    const pan = (dx, dy) => { const k = eye.r * .0016 * (700 / Math.max(300, canvas.clientHeight)), s = Math.sin(eye.a), c = Math.cos(eye.a); eye.x -= (dx * c + dy * s) * k; eye.z -= (-dx * s + dy * c) * k; };
+    const pan = (dx, dy) => { const k = (walk ? 8 : eye.r) * .0016 * (700 / Math.max(300, canvas.clientHeight)), s = Math.sin(eye.a), c = Math.cos(eye.a); eye.x -= (dx * c + dy * s) * k; eye.z -= (-dx * s + dy * c) * k; };
     const endDrag = () => { if (!drag) return; const n = nodes.get(drag.id); if (n) n.group.position.y = 0; drag = null; showCursor(null); };
     canvas.addEventListener("pointerdown", e => {
-      canvas.setPointerCapture?.(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); anim = null;
+      canvas.setPointerCapture?.(e.pointerId); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); settle();
       if (fingers.size === 1) { press = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false, pan: e.button === 2 || e.shiftKey }; if (edit && selected && !press.pan && slotUnder(e) === selected) { const s = nodes.get(selected).slot, c = cellAt(e); drag = { id: selected, slot: s, dx: c ? Math.max(0, Math.min(s.w - 1, c.x - s.x)) : 0, dy: c ? Math.max(0, Math.min(s.d - 1, c.y - s.y)) : 0, cell: null }; } }
       else { endDrag(); press = null; pinch = fingers.size === 2 ? measure() : null; }
     });
@@ -166,10 +185,10 @@
       const f = fingers.get(e.pointerId); if (!f) return; const dx = e.clientX - f.x, dy = e.clientY - f.y;
       if (press && !press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) < 7) return;
       if (press) press.moved = true; f.x = e.clientX; f.y = e.clientY;
-      if (fingers.size === 2 && pinch) { const m = measure(); eye.r *= pinch.d / m.d; pan(m.x - pinch.x, m.y - pinch.y); let turn = m.turn - pinch.turn; if (Math.abs(turn) < .5) eye.a -= -turn; pinch = m; draw(); }
+      if (fingers.size === 2 && pinch) { const m = measure(); dolly(pinch.d / m.d); pan(m.x - pinch.x, m.y - pinch.y); let turn = m.turn - pinch.turn; if (Math.abs(turn) < .5 && !walk) eye.a += turn; pinch = m; draw(); }
       else if (drag) { const c = cellAt(e); if (c) { drag.cell = { x: c.x - drag.dx, y: c.y - drag.dy }; const g = nodes.get(drag.id)?.group; if (g) { g.position.set(X0 + (drag.cell.x + drag.slot.w / 2) * C, .35, Z0 + (drag.cell.y + drag.slot.d / 2) * C); } showCursor(drag.cell, drag.slot.w, drag.slot.d); } }
-      else if (press?.pan) { pan(dx, dy); draw(); }
-      else if (press) { eye.a -= dx * .006; eye.p -= dy * .005; draw(); }
+      else if (press && (press.pan || dragMoves)) { pan(dx, dy); draw(); }
+      else if (press) { turn(dx, dy); draw(); }
     });
     const up = cancelled => e => {
       if (!fingers.delete(e.pointerId)) return; const p = press; if (fingers.size < 2) pinch = null; if (fingers.size) { press = null; return; } press = null;
@@ -177,13 +196,19 @@
       if (!cancelled && p && !p.moved && performance.now() - p.t < 700) onPick({ id: slotUnder(e), cell: cellAt(e) });
     };
     canvas.addEventListener("pointerup", up(false)); canvas.addEventListener("pointercancel", up(true));
+    // Without this the browser also sends a click after the tap, and it lands on whatever button the tap just opened there.
+    canvas.addEventListener("touchend", e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
     canvas.addEventListener("contextmenu", e => e.preventDefault());
-    canvas.addEventListener("wheel", e => { e.preventDefault(); anim = null; eye.r *= Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .0022); draw(); }, { passive: false });
-    canvas.addEventListener("keydown", e => { const k = { ArrowLeft: () => eye.a -= .12, ArrowRight: () => eye.a += .12, ArrowUp: () => eye.p -= .08, ArrowDown: () => eye.p += .08, "+": () => eye.r *= .88, "=": () => eye.r *= .88, "-": () => eye.r *= 1.14 }[e.key]; if (k) { e.preventDefault(); k(); draw(); } });
+    canvas.addEventListener("wheel", e => { e.preventDefault(); settle(); dolly(Math.exp(Math.max(-60, Math.min(60, e.deltaY)) * .0022)); draw(); }, { passive: false });
+    // Keyboard: arrows or WASD move, Q/E go down/up, Shift + left/right turn, + and - zoom.
+    const keyOf = e => { if (e.ctrlKey || e.metaKey || e.altKey) return ""; if (e.shiftKey && e.code === "ArrowLeft") return "turnLeft"; if (e.shiftKey && e.code === "ArrowRight") return "turnRight"; return { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "forward", ArrowDown: "back", KeyA: "left", KeyD: "right", KeyW: "forward", KeyS: "back", KeyE: "up", KeyQ: "down", PageUp: "up", PageDown: "down", Equal: "in", NumpadAdd: "in", Minus: "out", NumpadSubtract: "out" }[e.code] || ""; };
+    canvas.addEventListener("keydown", e => { const d = keyOf(e); if (d) { e.preventDefault(); if (!e.repeat) { halt(); nudgeSmall(d); move(d, true); } } });
+    const nudgeSmall = d => { settle(); step(d, .05); };
+    canvas.addEventListener("keyup", halt); canvas.addEventListener("blur", halt); root.addEventListener("blur", halt); document.addEventListener("visibilitychange", halt);
     canvas.addEventListener("webglcontextlost", e => { e.preventDefault(); onLost?.(); }); canvas.addEventListener("webglcontextrestored", () => { renderer.shadowMap.needsUpdate = true; draw(); });
     if (root.ResizeObserver) new ResizeObserver(resize).observe(canvas); else root.addEventListener("resize", resize);
     resize(); view("overview"); if (anim) { Object.assign(eye, anim.to); anim = null; }
-    return { setSlots, view, focus, resize, draw, cursor: showCursor, select(id) { selected = id || ""; look(); }, mark(ids) { marked = ids && ids.length ? new Set(ids) : null; look(); }, setEdit(on) { edit = on; grid.visible = on; if (!on) showCursor(null); draw(); },
+    return { setSlots, view, focus, resize, draw, move, nudge, halt, inset(px) { left = px; }, dragMode(on) { dragMoves = on; }, where: () => { place(); return { x: camera.position.x, y: camera.position.y, z: camera.position.z, a: eye.a }; }, cursor: showCursor, select(id) { selected = id || ""; look(); }, mark(ids) { marked = ids && ids.length ? new Set(ids) : null; look(); }, setEdit(on) { edit = on; grid.visible = on; if (!on) showCursor(null); draw(); },
       // Screen position of a cell, for tests and for nothing else.
       project(x, y, h = 0) { place(); camera.updateMatrixWorld(); const v = new T.Vector3(X0 + (x + .5) * C, h, Z0 + (y + .5) * C).project(camera), b = canvas.getBoundingClientRect(); return { x: b.left + (v.x + 1) / 2 * b.width, y: b.top + (1 - v.y) / 2 * b.height }; } };
   }

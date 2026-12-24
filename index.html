@@ -149,14 +149,20 @@
   </section>
 
   <section id="viewWarehouse" hidden>
-    <div class="price-head"><div><h2>ผังคลัง 3D</h2><p class="price-source" id="whStat"></p></div><div class="btnrow wh-top"><button class="btn" type="button" id="whUndo" hidden>ย้อนกลับ</button><button class="btn" type="button" id="whEdit" hidden>แก้ไขผัง</button></div></div>
+    <div class="price-head"><div><h2>ผังคลัง 3D</h2><p class="price-source" id="whStat"></p></div><div class="btnrow wh-top"><button class="btn" type="button" id="whUndo" hidden>ย้อนกลับ</button><button class="btn" type="button" id="whEdit" hidden>แก้ไขผัง</button><button class="btn" type="button" id="whFull" aria-pressed="false">เต็มจอ</button></div></div>
+    <div class="wh-side">
     <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="whQuery" type="search" placeholder="ค้นหาว่าสินค้าอยู่ตรงไหน" autocomplete="off" aria-label="ค้นหาตำแหน่งสินค้าในคลัง"></div>
     <div id="whFound" class="wh-list" aria-live="polite"></div>
-    <div class="wh-stage" id="whStage"><canvas id="whCanvas" tabindex="0" role="img" aria-label="ภาพ 3D ของคลังสินค้า ใช้ช่องค้นหาด้านบนเพื่อหาตำแหน่งสินค้า"></canvas><div class="wh-state" id="whState">กำลังโหลดภาพ 3D…</div>
-      <div class="wh-views" id="whViews"><button type="button" data-view="overview">ภาพรวม</button><button type="button" data-view="top">มองจากบน</button><button type="button" data-view="inside">ในคลัง</button></div></div>
     <div id="whPanel" class="wh-panel" aria-live="polite"></div>
     <details class="value-missing" id="whUnplacedBox" hidden><summary id="whUnplacedTitle"></summary><div id="whUnplaced" class="wh-list"></div></details>
+    </div>
+    <div class="wh-stage" id="whStage"><canvas id="whCanvas" tabindex="0" role="img" aria-label="ภาพ 3D ของคลังสินค้า ใช้ช่องค้นหาด้านบนเพื่อหาตำแหน่งสินค้า"></canvas><div class="wh-state" id="whState">กำลังโหลดภาพ 3D…</div>
+      <div class="wh-tools">
+        <div class="wh-views" id="whViews"><button type="button" data-view="overview">ภาพรวม</button><button type="button" data-view="top">มองจากบน</button><button type="button" data-view="inside">ในคลัง</button><button type="button" id="whDrag" aria-pressed="false">ลากเพื่อหมุน</button></div>
+        <div class="wh-pads" id="whPads"><div class="wh-col wh-zoom"><button type="button" data-go="in" aria-label="ซูมเข้า" title="ซูมเข้า"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" data-go="out" aria-label="ซูมออก" title="ซูมออก"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button></div><div class="wh-col wh-height"><button type="button" data-go="up" aria-label="ขึ้นสูง" title="ขึ้นสูง"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 13l6-6 6 6M6 19h12"/></svg></button><small>สูง</small><button type="button" data-go="down" aria-label="ลงต่ำ" title="ลงต่ำ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11l6 6 6-6M6 5h12"/></svg></button></div>
+          <div class="wh-dpad"><button type="button" data-go="forward" aria-label="ไปข้างหน้า" title="ไปข้างหน้า"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button><button type="button" data-go="left" aria-label="ไปทางซ้าย" title="ไปทางซ้าย"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button><button type="button" data-go="right" aria-label="ไปทางขวา" title="ไปทางขวา"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button><button type="button" data-go="back" aria-label="ถอยหลัง" title="ถอยหลัง"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button></div></div>
+      </div></div>
     <p class="note">จำนวนบนแต่ละพาเลทคิดจากยอดคงเหลือปัจจุบัน แบ่งตามสัดส่วนที่บันทึกไว้ในผัง เครื่องหมาย ≈ คือค่าประมาณ ขนาดอาคารและความสูงของกองเป็นภาพประกอบ ไม่ใช่ขนาดที่วัดจริง</p>
   </section>
 
@@ -500,8 +506,8 @@
 <datalist id="invoiceCustomerList"></datalist>
 <datalist id="endCustList"></datalist>
 
-<script src="i18n-zh-TW.js?v=warehouse-1"></script>
-<script src="i18n.js?v=warehouse-1"></script>
+<script src="i18n-zh-TW.js?v=look-1"></script>
+<script src="i18n.js?v=look-1"></script>
 <script src="pwa.js?v=3"></script>
 <script src="delivery-note.js?v=print-2"></script>
 <script src="delivery-pdf.js?v=1"></script>
@@ -519,8 +525,8 @@
 <script src="line-item-change.js?v=1"></script>
 <script src="product-images.js?v=3"></script>
 <script src="warehouse-map.js?v=1"></script>
-<script src="warehouse-3d.js?v=2"></script>
-<script src="warehouse.js?v=1"></script>
+<script src="warehouse-3d.js?v=3"></script>
+<script src="warehouse.js?v=2"></script>
 <script src="similar-items.js?v=1"></script>
 <script src="repeat-order.js?v=1"></script>
 <script src="app.js?v=look-1"></script>
